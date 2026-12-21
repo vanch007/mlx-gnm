@@ -1,0 +1,87 @@
+{
+  "system": {
+    "chip": "Apple M3 Max",
+    "memory_gb": 128,
+    "macos": "27.4",
+    "mlx_version": "0.33.0",
+    "mlx_device": "Device(gpu, 0)"
+  },
+  "stages": {
+    "openxr_expression_mapper": {
+      "mlx_gpu_ms": 0.748874997952953,
+      "litert_cpu_ms": 0.034604003303684294,
+      "speedup": 0.04620798317245763,
+      "mlx_peak_mb": 2.6110801696777344,
+      "max_abs_diff": 2.980232238769531e-07
+    },
+    "glr_edge_xxs": {
+      "mlx_gpu_ms": 8.197895993362181,
+      "litert_cpu_ms": 121.16695800796151,
+      "speedup": 14.780250701652003,
+      "mlx_peak_mb": 330.00796127319336,
+      "mean_px_err": 0.002262809779495001,
+      "max_px_err": 0.02599913254380226
+    },
+    "glr_vit_large": {
+      "mlx_gpu_ms": 152.70858349686023,
+      "litert_cpu_ms": 10813.609292003093,
+      "speedup": 70.81205944278454,
+      "mlx_peak_mb": 3148.514377593994,
+      "mean_px_err": 0.00010819021554198116,
+      "max_px_err": 0.0008329677511937916
+    },
+    "gmr_vit_large": {
+      "mlx_gpu_ms": 46.556187502574176,
+      "litert_cpu_ms": 2726.9322909996845,
+      "speedup": 58.5729295563325,
+      "mlx_peak_mb": 2264.2812156677246,
+      "accuracy": {
+        "identity": {
+          "cosine": 0.9999999999776958,
+          "max_abs_diff": 0.00047779083251953125
+        },
+        "expression": {
+          "cosine": 0.9999999999788393,
+          "max_abs_diff": 0.00014209747314453125
+        },
+        "rotations": {
+          "cosine": 0.9999999999855039,
+          "max_abs_diff": 1.2308359146118164e-05
+        },
+        "translation": {
+          "cosine": 0.999999999999291,
+          "max_abs_diff": 6.556510925292969e-07
+        }
+      }
+    },
+    "gnm_shape": {
+      "bs1": {
+        "mlx_gpu_eager_ms": 0.9618545009288937,
+        "mlx_gpu_compiled_ms": 0.8352704899152741,
+        "numpy_cpu_ms": 2.3614380042999983,
+        "jax_cpu_jit_ms": 1.8099165026796982,
+        "speedup_vs_numpy": 2.8271536380263256,
+        "speedup_vs_jax": 2.1668627403121685
+      },
+      "bs16": {
+        "mlx_gpu_eager_ms": 1.9933959993068129,
+        "mlx_gpu_compiled_ms": 1.9385834893910214,
+        "numpy_cpu_ms": 7.206958514871076,
+        "jax_cpu_jit_ms": 4.641666993848048,
+        "speedup_vs_numpy": 3.7176415430707292,
+        "speedup_vs_jax": 2.3943601187412167
+      },
+      "mlx_peak_mb": 198.1021842956543
+    },
+    "fitter": {
+      "mlx_steps": 400,
+      "mlx_wall_s": 3.6204125410004053,
+      "mlx_ms_per_step": 9.051031352501013,
+      "mlx_peak_mb": 161.38466358184814,
+      "init_rmse_px": 10.653650283813477,
+      "mlx_rmse_px": 1.6965079307556152,
+      "golden_jax_cpu_steps": 2000,
+      "golden_jax_cpu_rmse_px": 0.907235860824585
+    }
+  }
+}

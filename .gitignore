@@ -1,0 +1,16 @@
+artifacts/
+third_party/
+golden/
+.venv-*/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.egg-info/
+*.safetensors
+*.tflite
+*.npz
+*.mp4
+*.webm
+.DS_Store
+benchmarks/musk_check_*.png
+benchmarks/hook_qc_*.png

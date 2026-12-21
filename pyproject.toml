@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mlx-gnm"
+version = "0.1.0"
+description = "Pure-MLX Apple Silicon port of Google GNM (Shape, GLR, GMR, Fitter, OpenXR Mapper)"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "mlx>=0.20",
+    "numpy",
+    "scipy",
+    "safetensors",
+    "opencv-python",
+    "trimesh",
+    "pillow",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+]
+
+[tool.setuptools.packages.find]
+include = ["mlx_gnm*"]

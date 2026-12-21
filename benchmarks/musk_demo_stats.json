@@ -1,0 +1,58 @@
+{
+  "input_video": "/Users/vanch/mlx-gnm/benchmarks/musk_input.mp4",
+  "output_video": "/Users/vanch/mlx-gnm/benchmarks/musk_mlx_gnm_demo.mp4",
+  "source_attribution": "Wikimedia Commons - File:Leading Voices - Elon Musk.webm (WEF Davos 2026)",
+  "glr_preset": "vit_large",
+  "gmr_preset": "vit_large",
+  "init_steps": 400,
+  "track_steps": 50,
+  "has_audio": true,
+  "frame_count": 240,
+  "input_resolution": "512x512",
+  "output_resolution": "1568x716",
+  "fps": 24.0,
+  "duration_s": 10.0,
+  "wall_seconds": 176.76,
+  "effective_throughput_fps": 1.358,
+  "peak_mlx_mb": 5079.1,
+  "rmse_px": {
+    "frame0": 2.083,
+    "median": 1.903,
+    "mean": 1.985,
+    "max": 2.916
+  },
+  "stages": {
+    "glr_ms": {
+      "median_ms": 150.93,
+      "mean_ms": 151.54,
+      "total_ms": 36368.7
+    },
+    "gmr_ms": {
+      "median_ms": 46.03,
+      "mean_ms": 46.47,
+      "total_ms": 11152.6
+    },
+    "fitter_ms": {
+      "median_ms": 450.57,
+      "mean_ms": 466.96,
+      "total_ms": 112070.0
+    },
+    "openxr_ms": {
+      "median_ms": 0.72,
+      "mean_ms": 0.93,
+      "total_ms": 223.6
+    },
+    "render_ms": {
+      "median_ms": 65.25,
+      "mean_ms": 65.37,
+      "total_ms": 15689.2
+    },
+    "total_frame_ms": {
+      "median_ms": 716.31,
+      "mean_ms": 732.67,
+      "total_ms": 175840.5
+    }
+  },
+  "fitter_track_only_median_ms": 450.12,
+  "pipeline_compute_median_ms": 649.43
+}

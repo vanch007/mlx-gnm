@@ -1,0 +1,801 @@
+{
+  "tool": "inspect_tflite.py",
+  "parser": "ai_edge_litert.tools.flatbuffer_utils (mmap Model.GetRootAs)",
+  "model_count": 4,
+  "models": {
+    "openxr_expression_mapper": {
+      "path": "/Users/vanch/.cache/gnm/models/mappers/openxr/http/v4_0/tflite/gnm_head_pca_to_openxr/model.tflite",
+      "size_bytes": 2707332,
+      "size_mb": 2.58,
+      "version": 3,
+      "description": "MLIR Converted.",
+      "subgraph_count": 1,
+      "total_tensor_count": 127,
+      "total_operator_count": 82,
+      "layout_hint": "N/A (no 4D input)",
+      "unique_op_count": 13,
+      "operator_counts": {
+        "MUL": 18,
+        "FULLY_CONNECTED": 11,
+        "RESHAPE": 10,
+        "MEAN": 8,
+        "SUB": 8,
+        "ADD": 8,
+        "STRIDED_SLICE": 4,
+        "RSQRT": 4,
+        "GELU": 4,
+        "CONCATENATION": 3,
+        "LOGISTIC": 2,
+        "GATHER_ND": 1,
+        "RELU_0_TO_1": 1
+      },
+      "custom_ops": {},
+      "flex_ops": [],
+      "non_flex_custom_ops": [],
+      "tensor_dtypes": {
+        "FLOAT32": 115,
+        "INT32": 12
+      },
+      "weight_buffer_dtypes": {
+        "FLOAT32": 32,
+        "INT32": 12
+      },
+      "quantization": {
+        "quantized_tensor_count": 0,
+        "per_channel_quant_count": 0,
+        "quant_details_nonzero_count": 0,
+        "quantized_tensor_dtypes": {}
+      },
+      "signatures": [],
+      "subgraphs": [
+        {
+          "index": 0,
+          "name": "main",
+          "tensor_count": 127,
+          "operator_count": 82,
+          "inputs": [
+            {
+              "index": 0,
+              "name": "input_expression",
+              "shape": [
+                1,
+                383
+              ],
+              "dtype": "FLOAT32"
+            }
+          ],
+          "outputs": [
+            {
+              "index": 126,
+              "name": "Identity",
+              "shape": [
+                1,
+                68
+              ],
+              "dtype": "FLOAT32"
+            }
+          ],
+          "operator_counts": {
+            "MUL": 18,
+            "FULLY_CONNECTED": 11,
+            "RESHAPE": 10,
+            "MEAN": 8,
+            "SUB": 8,
+            "ADD": 8,
+            "STRIDED_SLICE": 4,
+            "RSQRT": 4,
+            "GELU": 4,
+            "CONCATENATION": 3,
+            "LOGISTIC": 2,
+            "GATHER_ND": 1,
+            "RELU_0_TO_1": 1
+          },
+          "custom_ops": {}
+        }
+      ]
+    },
+    "glr_edge_xxs": {
+      "path": "/Users/vanch/.cache/gnm/prediction/v4_0/landmarks/head/edge_xxs/model.tflite",
+      "size_bytes": 33359088,
+      "size_mb": 31.81,
+      "version": 3,
+      "description": "",
+      "subgraph_count": 1,
+      "total_tensor_count": 898,
+      "total_operator_count": 577,
+      "layout_hint": "NHWC",
+      "unique_op_count": 22,
+      "operator_counts": {
+        "RESHAPE": 124,
+        "MUL": 89,
+        "ADD": 78,
+        "FULLY_CONNECTED": 58,
+        "TRANSPOSE": 38,
+        "MEAN": 38,
+        "SUB": 36,
+        "CONV_2D": 33,
+        "BATCH_MATMUL": 20,
+        "RSQRT": 19,
+        "DEPTHWISE_CONV_2D": 16,
+        "GELU": 10,
+        "SOFTMAX": 9,
+        "CAST": 1,
+        "CONCATENATION": 1,
+        "ABS": 1,
+        "MINIMUM": 1,
+        "SIGN": 1,
+        "DIV": 1,
+        "LESS_EQUAL": 1,
+        "SELECT": 1,
+        "EXP": 1
+      },
+      "custom_ops": {},
+      "flex_ops": [],
+      "non_flex_custom_ops": [],
+      "tensor_dtypes": {
+        "FLOAT32": 853,
+        "INT32": 43,
+        "UINT8": 1,
+        "BOOL": 1
+      },
+      "weight_buffer_dtypes": {
+        "FLOAT32": 277,
+        "INT32": 43
+      },
+      "quantization": {
+        "quantized_tensor_count": 0,
+        "per_channel_quant_count": 0,
+        "quant_details_nonzero_count": 0,
+        "quantized_tensor_dtypes": {}
+      },
+      "signatures": [
+        {
+          "signature_key": "serving_default",
+          "subgraph_index": 0,
+          "inputs": [
+            {
+              "name": "image",
+              "tensor_index": 0,
+              "shape": [
+                1,
+                448,
+                448,
+                3
+              ],
+              "dtype": "UINT8"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "landmarks_pixel",
+              "tensor_index": 890,
+              "shape": [
+                1,
+                729,
+                2
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "name": "landmarks_variances",
+              "tensor_index": 892,
+              "shape": [
+                1,
+                729,
+                1
+              ],
+              "dtype": "FLOAT32"
+            }
+          ]
+        }
+      ],
+      "subgraphs": [
+        {
+          "index": 0,
+          "name": "main",
+          "tensor_count": 898,
+          "operator_count": 577,
+          "inputs": [
+            {
+              "index": 0,
+              "name": "image",
+              "shape": [
+                1,
+                448,
+                448,
+                3
+              ],
+              "dtype": "UINT8"
+            }
+          ],
+          "outputs": [
+            {
+              "index": 890,
+              "name": "landmarks_pixel",
+              "shape": [
+                1,
+                729,
+                2
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "index": 892,
+              "name": "landmarks_variances",
+              "shape": [
+                1,
+                729,
+                1
+              ],
+              "dtype": "FLOAT32"
+            }
+          ],
+          "operator_counts": {
+            "RESHAPE": 124,
+            "MUL": 89,
+            "ADD": 78,
+            "FULLY_CONNECTED": 58,
+            "TRANSPOSE": 38,
+            "MEAN": 38,
+            "SUB": 36,
+            "CONV_2D": 33,
+            "BATCH_MATMUL": 20,
+            "RSQRT": 19,
+            "DEPTHWISE_CONV_2D": 16,
+            "GELU": 10,
+            "SOFTMAX": 9,
+            "CAST": 1,
+            "CONCATENATION": 1,
+            "ABS": 1,
+            "MINIMUM": 1,
+            "SIGN": 1,
+            "DIV": 1,
+            "LESS_EQUAL": 1,
+            "SELECT": 1,
+            "EXP": 1
+          },
+          "custom_ops": {}
+        }
+      ]
+    },
+    "glr_vit_large": {
+      "path": "/Users/vanch/.cache/gnm/prediction/v4_0/landmarks/head/vit_large/model.tflite",
+      "size_bytes": 1587717808,
+      "size_mb": 1514.17,
+      "version": 3,
+      "description": "",
+      "subgraph_count": 1,
+      "total_tensor_count": 2574,
+      "total_operator_count": 1918,
+      "layout_hint": "NHWC",
+      "unique_op_count": 21,
+      "operator_counts": {
+        "RESHAPE": 491,
+        "MUL": 319,
+        "ADD": 237,
+        "FULLY_CONNECTED": 218,
+        "SUB": 145,
+        "MEAN": 144,
+        "TRANSPOSE": 140,
+        "RSQRT": 72,
+        "BATCH_MATMUL": 70,
+        "GELU": 36,
+        "SOFTMAX": 35,
+        "CONCATENATION": 2,
+        "CAST": 1,
+        "CONV_2D": 1,
+        "ABS": 1,
+        "MINIMUM": 1,
+        "SIGN": 1,
+        "DIV": 1,
+        "LESS_EQUAL": 1,
+        "SELECT": 1,
+        "EXP": 1
+      },
+      "custom_ops": {},
+      "flex_ops": [],
+      "non_flex_custom_ops": [],
+      "tensor_dtypes": {
+        "FLOAT32": 2538,
+        "INT32": 34,
+        "UINT8": 1,
+        "BOOL": 1
+      },
+      "weight_buffer_dtypes": {
+        "FLOAT32": 621,
+        "INT32": 34
+      },
+      "quantization": {
+        "quantized_tensor_count": 0,
+        "per_channel_quant_count": 0,
+        "quant_details_nonzero_count": 0,
+        "quantized_tensor_dtypes": {}
+      },
+      "signatures": [
+        {
+          "signature_key": "serving_default",
+          "subgraph_index": 0,
+          "inputs": [
+            {
+              "name": "image",
+              "tensor_index": 0,
+              "shape": [
+                1,
+                448,
+                448,
+                3
+              ],
+              "dtype": "UINT8"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "landmarks_pixel",
+              "tensor_index": 2568,
+              "shape": [
+                1,
+                729,
+                2
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "name": "landmarks_variances",
+              "tensor_index": 2570,
+              "shape": [
+                1,
+                729,
+                1
+              ],
+              "dtype": "FLOAT32"
+            }
+          ]
+        }
+      ],
+      "subgraphs": [
+        {
+          "index": 0,
+          "name": "main",
+          "tensor_count": 2574,
+          "operator_count": 1918,
+          "inputs": [
+            {
+              "index": 0,
+              "name": "image",
+              "shape": [
+                1,
+                448,
+                448,
+                3
+              ],
+              "dtype": "UINT8"
+            }
+          ],
+          "outputs": [
+            {
+              "index": 2568,
+              "name": "landmarks_pixel",
+              "shape": [
+                1,
+                729,
+                2
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "index": 2570,
+              "name": "landmarks_variances",
+              "shape": [
+                1,
+                729,
+                1
+              ],
+              "dtype": "FLOAT32"
+            }
+          ],
+          "operator_counts": {
+            "RESHAPE": 491,
+            "MUL": 319,
+            "ADD": 237,
+            "FULLY_CONNECTED": 218,
+            "SUB": 145,
+            "MEAN": 144,
+            "TRANSPOSE": 140,
+            "RSQRT": 72,
+            "BATCH_MATMUL": 70,
+            "GELU": 36,
+            "SOFTMAX": 35,
+            "CONCATENATION": 2,
+            "CAST": 1,
+            "CONV_2D": 1,
+            "ABS": 1,
+            "MINIMUM": 1,
+            "SIGN": 1,
+            "DIV": 1,
+            "LESS_EQUAL": 1,
+            "SELECT": 1,
+            "EXP": 1
+          },
+          "custom_ops": {}
+        }
+      ]
+    },
+    "gmr_vit_large": {
+      "path": "/Users/vanch/.cache/gnm/prediction/v4_0/gmr/head/vit_large/model.tflite",
+      "size_bytes": 1872660656,
+      "size_mb": 1785.91,
+      "version": 3,
+      "description": "MLIR Converted.",
+      "subgraph_count": 2,
+      "total_tensor_count": 5454,
+      "total_operator_count": 3988,
+      "layout_hint": "NHWC",
+      "unique_op_count": 30,
+      "operator_counts": {
+        "MUL": 712,
+        "RESHAPE": 685,
+        "ADD": 512,
+        "FULLY_CONNECTED": 490,
+        "TRANSPOSE": 345,
+        "SUB": 338,
+        "MEAN": 318,
+        "BATCH_MATMUL": 172,
+        "RSQRT": 165,
+        "SOFTMAX": 86,
+        "GELU": 69,
+        "SPLIT": 17,
+        "SLICE": 14,
+        "CONCATENATION": 12,
+        "SQUARE": 12,
+        "DIV": 7,
+        "MAXIMUM": 6,
+        "ABS": 4,
+        "SELECT": 4,
+        "CAST": 2,
+        "CONV_2D": 2,
+        "PACK": 2,
+        "NEG": 2,
+        "EXP": 2,
+        "LOG": 2,
+        "RELU": 2,
+        "LESS": 2,
+        "GREATER_EQUAL": 2,
+        "SIN": 1,
+        "COS": 1
+      },
+      "custom_ops": {},
+      "flex_ops": [],
+      "non_flex_custom_ops": [],
+      "tensor_dtypes": {
+        "FLOAT32": 5390,
+        "INT32": 58,
+        "BOOL": 4,
+        "UINT8": 2
+      },
+      "weight_buffer_dtypes": {},
+      "quantization": {
+        "quantized_tensor_count": 0,
+        "per_channel_quant_count": 0,
+        "quant_details_nonzero_count": 0,
+        "quantized_tensor_dtypes": {}
+      },
+      "signatures": [
+        {
+          "signature_key": "inference",
+          "subgraph_index": 0,
+          "inputs": [
+            {
+              "name": "color_image",
+              "tensor_index": 0,
+              "shape": [
+                1,
+                252,
+                252,
+                3
+              ],
+              "dtype": "UINT8"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "expression.coefficients",
+              "tensor_index": 2604,
+              "shape": [
+                1,
+                383
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "name": "identity.coefficients",
+              "tensor_index": 2603,
+              "shape": [
+                1,
+                253
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "name": "rotations.rotmats",
+              "tensor_index": 2658,
+              "shape": [
+                1,
+                4,
+                3,
+                3
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "name": "translation.camera",
+              "tensor_index": 2679,
+              "shape": [
+                1,
+                3
+              ],
+              "dtype": "FLOAT32"
+            }
+          ]
+        },
+        {
+          "signature_key": "inference_with_camera_to_image",
+          "subgraph_index": 1,
+          "inputs": [
+            {
+              "name": "camera_to_image",
+              "tensor_index": 1,
+              "shape": [
+                1,
+                3,
+                3
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "name": "color_image",
+              "tensor_index": 0,
+              "shape": [
+                1,
+                252,
+                252,
+                3
+              ],
+              "dtype": "UINT8"
+            }
+          ],
+          "outputs": [
+            {
+              "name": "expression.coefficients",
+              "tensor_index": 2698,
+              "shape": [
+                1,
+                383
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "name": "identity.coefficients",
+              "tensor_index": 2697,
+              "shape": [
+                1,
+                253
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "name": "rotations.rotmats",
+              "tensor_index": 2752,
+              "shape": [
+                1,
+                4,
+                3,
+                3
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "name": "translation.camera",
+              "tensor_index": 2773,
+              "shape": [
+                1,
+                3
+              ],
+              "dtype": "FLOAT32"
+            }
+          ]
+        }
+      ],
+      "subgraphs": [
+        {
+          "index": 0,
+          "name": "inference",
+          "tensor_count": 2680,
+          "operator_count": 1963,
+          "inputs": [
+            {
+              "index": 0,
+              "name": "inference_color_image:0",
+              "shape": [
+                1,
+                252,
+                252,
+                3
+              ],
+              "dtype": "UINT8"
+            }
+          ],
+          "outputs": [
+            {
+              "index": 2604,
+              "name": "StatefulPartitionedCall:0",
+              "shape": [
+                1,
+                383
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "index": 2658,
+              "name": "StatefulPartitionedCall:2",
+              "shape": [
+                1,
+                4,
+                3,
+                3
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "index": 2679,
+              "name": "StatefulPartitionedCall:3",
+              "shape": [
+                1,
+                3
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "index": 2603,
+              "name": "StatefulPartitionedCall:1",
+              "shape": [
+                1,
+                253
+              ],
+              "dtype": "FLOAT32"
+            }
+          ],
+          "operator_counts": {
+            "MUL": 354,
+            "RESHAPE": 333,
+            "ADD": 255,
+            "FULLY_CONNECTED": 244,
+            "TRANSPOSE": 172,
+            "SUB": 167,
+            "MEAN": 158,
+            "BATCH_MATMUL": 86,
+            "RSQRT": 82,
+            "SOFTMAX": 43,
+            "GELU": 34,
+            "SPLIT": 7,
+            "SQUARE": 6,
+            "CONCATENATION": 5,
+            "SLICE": 5,
+            "MAXIMUM": 3,
+            "CAST": 1,
+            "CONV_2D": 1,
+            "PACK": 1,
+            "ABS": 1,
+            "NEG": 1,
+            "EXP": 1,
+            "LOG": 1,
+            "RELU": 1,
+            "DIV": 1
+          },
+          "custom_ops": {}
+        },
+        {
+          "index": 1,
+          "name": "inference_with_camera_to_image",
+          "tensor_count": 2774,
+          "operator_count": 2025,
+          "inputs": [
+            {
+              "index": 0,
+              "name": "inference_with_camera_to_image_color_image:0",
+              "shape": [
+                1,
+                252,
+                252,
+                3
+              ],
+              "dtype": "UINT8"
+            },
+            {
+              "index": 1,
+              "name": "inference_with_camera_to_image_camera_to_image:0",
+              "shape": [
+                1,
+                3,
+                3
+              ],
+              "dtype": "FLOAT32"
+            }
+          ],
+          "outputs": [
+            {
+              "index": 2698,
+              "name": "StatefulPartitionedCall_1:0",
+              "shape": [
+                1,
+                383
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "index": 2752,
+              "name": "StatefulPartitionedCall_1:2",
+              "shape": [
+                1,
+                4,
+                3,
+                3
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "index": 2773,
+              "name": "StatefulPartitionedCall_1:3",
+              "shape": [
+                1,
+                3
+              ],
+              "dtype": "FLOAT32"
+            },
+            {
+              "index": 2697,
+              "name": "StatefulPartitionedCall_1:1",
+              "shape": [
+                1,
+                253
+              ],
+              "dtype": "FLOAT32"
+            }
+          ],
+          "operator_counts": {
+            "MUL": 358,
+            "RESHAPE": 352,
+            "ADD": 257,
+            "FULLY_CONNECTED": 246,
+            "TRANSPOSE": 173,
+            "SUB": 171,
+            "MEAN": 160,
+            "BATCH_MATMUL": 86,
+            "RSQRT": 83,
+            "SOFTMAX": 43,
+            "GELU": 35,
+            "SPLIT": 10,
+            "SLICE": 9,
+            "CONCATENATION": 7,
+            "DIV": 6,
+            "SQUARE": 6,
+            "SELECT": 4,
+            "ABS": 3,
+            "MAXIMUM": 3,
+            "LESS": 2,
+            "GREATER_EQUAL": 2,
+            "CAST": 1,
+            "CONV_2D": 1,
+            "SIN": 1,
+            "COS": 1,
+            "PACK": 1,
+            "NEG": 1,
+            "EXP": 1,
+            "LOG": 1,
+            "RELU": 1
+          },
+          "custom_ops": {}
+        }
+      ]
+    }
+  }
+}
