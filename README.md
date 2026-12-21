@@ -99,3 +99,8 @@ Portions of the parametric shape math, loss definitions, and model architecture 
 - [`google/gnm-expression-mapper-v4`](https://huggingface.co/google/gnm-expression-mapper-v4) (TFLite MLP, Apache-2.0)
 
 Converted `.safetensors` / `graph.json` artifacts produced by `tools/convert_tflite_to_mlx.py` are reformatted derivatives of those Apache-2.0 weights and retain full Google LLC copyright and attribution notices.
+
+## Author
+
+- **X (Twitter)**: [@vanchYe](https://x.com/vanchYe) — Mac Local AI / Apple Silicon MLX benchmarks & ports
+- **GitHub**: [vanch007](https://github.com/vanch007)
