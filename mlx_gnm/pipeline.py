@@ -86,12 +86,12 @@ class GNMPipeline:
   def __init__(
       self,
       *,
-      root_dir: str | Path = "/Users/vanch/mlx-gnm",
+      root_dir: str | Path | None = None,
       glr_preset: str = "vit_large",
       shape_npz: str | Path | None = None,
       accelerator: str = "gpu",
   ) -> None:
-    self.root_dir = Path(root_dir)
+    self.root_dir = Path(root_dir) if root_dir is not None else Path(__file__).resolve().parents[1]
     self.artifacts_dir = self.root_dir / "artifacts"
     self.glr_dir = self.artifacts_dir / f"glr_{glr_preset}"
     self.gmr_dir = self.artifacts_dir / "gmr_vit_large"

@@ -2,7 +2,7 @@
 """Dump stage-by-stage numeric golden outputs from official GNM v4 pipeline.
 
 Runs strictly numeric stages (no Mitsuba rendering required) using `.venv-ref`
-and saves outputs to `/Users/vanch/mlx-gnm/golden/*.npz`:
+and saves outputs to `golden/*.npz`:
   - sample_input.npz
   - glr_edge_xxs.npz
   - glr_vit_large.npz
@@ -131,7 +131,7 @@ def _extract_gnm_params(gnm_params: Any, prefix: str = "") -> dict[str, Any]:
 def main() -> None:
   parser = argparse.ArgumentParser(description="Dump GNM v4 golden numeric outputs.")
   parser.add_argument("--input", default="single_image/image_01.jpg")
-  parser.add_argument("--out-dir", type=Path, default=Path("/Users/vanch/mlx-gnm/golden"))
+  parser.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parents[1] / "golden")
   args = parser.parse_args()
 
   out_dir = args.out_dir

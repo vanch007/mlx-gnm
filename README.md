@@ -50,7 +50,7 @@ GNM Body 3D Mocap & Live 5-Layer Post-Editing Pipeline (video -> editable 3D rig
 | `mlx_gnm/mocap/foot_contact.py` | Pure-MLX anti-foot-skate ground contact locking (`-61.8%` horizontal skate, `0.0 mm` floor penetration, `0.0` upper-body drift) |
 | `mlx_gnm/mocap/exporters.py` | Industry-standard rigged/animated `.bvh`, skinned glTF 2.0 `.glb`, and Blender/UE5/Maya Binary `.fbx` exporters (bakes live 61-dim bone scales) |
 | `mlx_gnm/mocap/web_studio.py` + `studio_routes.py` + `studio_ui.html` | Interactive **3-View Live Studio** (`mlx-gnm-studio`, port `8788`: Source Video / Source Cam + Overlay / 360° Free Orbit, synced stereo MP4 recorder, Dark/EN UI, 1-click GLB/FBX/BVH export) |
-| `mlx_gnm/mocap/external_avatars.py` + `static/glb_driver.js` + `avatar_library.py` | Universal textured **GLB/VRM driver** (Mixamo/Humanoit/VRM 1.0 A-pose↔T-pose retargeting, bone-span scale normalization) & 1-photo parametric avatar creator |
+| `mlx_gnm/mocap/external_avatars.py` + `static/glb_driver.js` + `static/humanoit_shaders.js` + `static/skin_lookdev.js` + `avatar_library.py` | Universal textured **GLB/VRM driver** (`65`-bone twist & necktie/coat-hem spring physics, `51`-ARKit morphs), real-time **Humanoit-grade WebGL lookdev** (d'Eon 6-Gaussian SSS LUT, dual-lobe GGX, micro-pores, optical cornea parallax/caustic, Kajiya-Kay hair sheen, dynamic Smile/Frown wrinkle maps) & 1-photo parametric avatar creator |
 | `mlx_gnm/mocap/humanoit_bridge.py` | Bidirectional `mlx-gnm` ↔ [Humanoit](https://github.com/azakhary/humanoit) bridge: 64-joint body mapping, `OpenXR-68 → ARKit-51 → Humanoit 251 rawControls`, `Body GLB + Face CSV` export & zero-restart `humanoit_drop/` hot-scan |
 | `mlx_gnm/mocap/editor.py` | 5-layer decoupled `GNMBodyMotionAsset` (save/load, `with_bone_scales`, `with_surface_edit`, `with_expression_edit`) |
 | `mlx_gnm/mocap/blender_render.py` | Headless Blender Cycles Metal GPU orchestrator (9-angle QA, compare MP4, post-edit showcase, ControlNet normal/depth) |
@@ -151,6 +151,25 @@ Expected local artifacts under `artifacts/`:
 | Full-sequence 3D vertex error — **All Skin (Median / Mean / p95)** | **`9.11 mm`** / `12.87 mm` / `35.98 mm` |
 | Per-part 3D median error — **Head / Left Hand / Right Hand / Body** | **`5.96 mm`** / **`8.34 mm`** / **`8.75 mm`** / **`14.48 mm`** |
 | Compact 5-layer motion asset size (`motion_gnm_body.npz`) | **`0.88 MB`** (`112×` smaller than raw mesh caches) |
+
+## Photorealistic Suit Avatar & Real-Time WebGL Lookdev (`v0.4.0`)
+
+`mlx-gnm-studio` ships with a real-time Three.js WebGL lookdev stack (`mlx_gnm/mocap/static/humanoit_shaders.js` + `skin_lookdev.js`) featuring:
+- **d'Eon 6-Gaussian Pre-Integrated `(cos θ × curvature)` Skin SSS LUT** + dual-lobe GGX sebum specular + thin-rim translucency + vellus fuzz
+- **Distance-adaptive tiled micro-pore & worsted-wool twill detail normals** (`fwidth`-faded) + **live ARKit-driven Smile/Frown dynamic wrinkle normal maps** (`elon_wrinkle_smile.png`, `elon_wrinkle_frown.png`)
+- **Optical Eye & Cornea Shader**: `IOR 1.336` corneal refraction parallax, opposite-side iris caustic crescent, upper-eyelid ambient contact shadow, and analytical softbox catchlights
+- **Kajiya-Kay dual-lobe anisotropic hair sheen**, **3-point portrait studio lighting**, **`22°` (85mm) telephoto face closeup**, and **real-time swing-twist + 2nd-order necktie/coat-hem spring physics**
+
+Large binary `.glb` assets and raw reference photos (`_sources/`) are excluded from Git. Download the flagship **`65`-bone / `51`-ARKit / `46,027`-head-vert** tailored-suit avatar (`70.74 MB`) from GitHub Releases directly into `outputs/studio_avatars/humanoit_drop/` (auto-detected with zero restart):
+
+```bash
+mkdir -p outputs/studio_avatars/humanoit_drop
+curl -fL \
+  "https://github.com/vanch007/mlx-gnm/releases/download/v0.4.0-photoreal-avatar/Elon_Musk_Suit_GNMHead.glb" \
+  -o outputs/studio_avatars/humanoit_drop/Elon_Musk_Suit_GNMHead.glb
+```
+
+Then open http://127.0.0.1:8788/ (after launching `mlx-gnm-studio`) and select **`Humanoit · Elon_Musk_Suit_GNMHead`** in the character picker.
 
 ## Apple Silicon Unified Memory Tier Guidance
 

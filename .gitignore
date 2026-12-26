@@ -1,5 +1,11 @@
 artifacts/
 outputs/
+_sources/
+**/_sources/
+outputs/studio_avatars/_sources/
+outputs/studio_avatars/humanoit_drop/*.glb
+outputs/studio_avatars/external/*.glb
+outputs/studio_avatars/external/*.vrm
 third_party/
 golden/
 .venv-*/

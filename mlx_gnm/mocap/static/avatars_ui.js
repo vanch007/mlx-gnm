@@ -295,19 +295,22 @@
     const isAct = a.id === activeAvatarId();
     const isExt = a.render_mode === 'glb';
     const isProj = a.category === 'project';
-    const thumbUrl = (!isExt && a.has_thumb)
-      ? (isProj
-          ? `/api/projects/${encodeURIComponent(a.project_id)}/thumb`
-          : `/api/avatars/${encodeURIComponent(a.id)}/thumb?t=${encodeURIComponent(a.created_at || '')}`)
-      : '';
+    const thumbUrl = isExt
+      ? (a.thumb_url || (a.has_thumb ? `/api/avatars/external/${encodeURIComponent(a.id)}/thumb?t=${encodeURIComponent(a.created_at || '')}` : ''))
+      : (a.has_thumb
+          ? (isProj
+              ? `/api/projects/${encodeURIComponent(a.project_id)}/thumb`
+              : `/api/avatars/${encodeURIComponent(a.id)}/thumb?t=${encodeURIComponent(a.created_at || '')}`)
+          : '');
     let fallbackIcon = '🎭';
     if (a.category === 'source') fallbackIcon = '🎞';
     else if (a.category === 'humanoit') fallbackIcon = '💎';
     else if (isExt) fallbackIcon = a.is_vrm ? '🌸' : '🧍';
 
+    const fbStyle = isExt ? 'font-size:34px;background:linear-gradient(135deg,rgba(14,165,233,0.16),rgba(168,85,247,0.14));' : '';
     const thumbHtml = thumbUrl
-      ? `<img src="${thumbUrl}" style="object-position:50% 20%;" alt="" />`
-      : `<div class="proj-thumb-fallback" style="${isExt ? 'font-size:34px;background:linear-gradient(135deg,rgba(14,165,233,0.16),rgba(168,85,247,0.14));' : ''}">${fallbackIcon}</div>`;
+      ? `<img src="${thumbUrl}" style="object-position:50% 18%;" alt="${escapeHtml(a.name)}" loading="lazy" />`
+      : `<div class="proj-thumb-fallback" style="${fbStyle}">${fallbackIcon}</div>`;
 
     const tags = [];
     if (a.category === 'humanoit') tags.push(`<span class="proj-tag" style="background:rgba(14,165,233,0.14);color:var(--accent);">${tr('tag_humanoit')}</span>`);

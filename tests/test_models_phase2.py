@@ -20,7 +20,7 @@ from mlx_gnm.backends import (
 from mlx_gnm.models.glr_mlx import GLRMLX
 from mlx_gnm.models.openxr_mlx import OpenXRMapperMLX
 
-ROOT = Path("/Users/vanch/mlx-gnm")
+ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "golden"
 OPENXR_DIR = ROOT / "artifacts" / "openxr_expression_mapper"
 GLR_EDGE_DIR = ROOT / "artifacts" / "glr_edge_xxs"

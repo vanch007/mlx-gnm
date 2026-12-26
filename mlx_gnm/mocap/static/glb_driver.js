@@ -72,12 +72,16 @@
     rightLittleProximal: 'right_hand_pinky_1', rightLittleIntermediate: 'right_hand_pinky_2', rightLittleDistal: 'right_hand_pinky_3',
   };
 
-  // Limb segment child pairs used for rest-pose vector alignment (handles 45° A-pose <-> 0° T-pose!)
+  // Limb segment child pairs used for rest-pose 3D frame alignment (handles A-pose <-> T-pose & palm/finger roll!)
   const ALIGN_CHILD = {
+    left_shoulder: 'left_arm',
+    right_shoulder: 'right_arm',
     left_arm: 'left_elbow',
     left_elbow: 'left_hand',
     right_arm: 'right_elbow',
     right_elbow: 'right_hand',
+    left_hand: 'left_hand_middle_1',
+    right_hand: 'right_hand_middle_1',
     left_leg: 'left_knee',
     left_knee: 'left_foot',
     right_leg: 'right_knee',
@@ -88,6 +92,31 @@
       ALIGN_CHILD[`${side}_hand_${d}_1`] = `${side}_hand_${d}_2`;
       ALIGN_CHILD[`${side}_hand_${d}_2`] = `${side}_hand_${d}_3`;
     }
+  }
+
+  // Build exact orthonormal basis quaternion aligning (uTgt, refTgt) -> (uGnm, refGnm) (swing + axial twist!)
+  function computeFrameAlignQ(uTgt, refTgt, uGnm, refGnm) {
+    const q = new THREE.Quaternion();
+    const xT = uTgt.clone().normalize();
+    const xG = uGnm.clone().normalize();
+    if (!refTgt || !refGnm) {
+      q.setFromUnitVectors(xT, xG);
+      return q;
+    }
+    const zT = new THREE.Vector3().crossVectors(xT, refTgt);
+    const zG = new THREE.Vector3().crossVectors(xG, refGnm);
+    if (zT.lengthSq() < 1e-6 || zG.lengthSq() < 1e-6) {
+      q.setFromUnitVectors(xT, xG);
+      return q;
+    }
+    zT.normalize(); zG.normalize();
+    const yT = new THREE.Vector3().crossVectors(zT, xT).normalize();
+    const yG = new THREE.Vector3().crossVectors(zG, xG).normalize();
+    const mT = new THREE.Matrix4().makeBasis(xT, yT, zT);
+    const mG = new THREE.Matrix4().makeBasis(xG, yG, zG);
+    const mAlign = new THREE.Matrix4().multiplyMatrices(mG, mT.clone().transpose());
+    q.setFromRotationMatrix(mAlign).normalize();
+    return q;
   }
 
   // VRM / AliciaSolid morph target fallbacks mapped from ARKit-51 channels
@@ -121,7 +150,7 @@
     return normBoneName(s).replace(/_/g, '');
   }
 
-  function createDriver(scene) {
+  function createDriver(scene, renderer) {
     const loader = new THREE.GLTFLoader();
     const rootGroup = new THREE.Group();
     rootGroup.visible = false;
@@ -138,6 +167,9 @@
     let heightCm = 165.0;
     let materialRecords = [];    // { mat, transparent, opacity, depthWrite, alphaTest }
     let morphTargets = [];       // { mesh, map: { arkitName -> [idx, ...] }, fallbackBlink: [idx,...] }
+    let lookdevCtrl = null;      // optional GNMSkinLookdev controller (SSS + dynamic wrinkle maps)
+    let physicsCtrl = null;      // optional secondary twist + cloth spring physics controller
+    let arkitNameToIdx = null;   // cached ARKit name -> channel index for zero-GC wrinkle updates
     let motionRig = null;        // parsed `/api/motion_rig` payload
     let lastHeadPos = new THREE.Vector3(0, 1.48, 0);
     let rigBindDone = false;
@@ -173,6 +205,8 @@
       allBoneRestLocal = [];
       materialRecords = [];
       morphTargets = [];
+      lookdevCtrl = null;
+      physicsCtrl = null;
       rigBindDone = false;
       activeModelUrl = null;
     }
@@ -387,15 +421,33 @@
       motionRig.joint_names.forEach((n, i) => { gnmNameToIdx[n] = i; });
       const gnmBind = motionRig.bind_joints;
 
+      // Precompute exact 3D palm-plane reference vectors for Left & Right hands (fixes hand/finger twist roll!)
+      const palmRef = {};
+      for (const side of ['left', 'right']) {
+        const bIdx = boneMap[`${side}_hand_index_1`];
+        const bPnk = boneMap[`${side}_hand_pinky_1`];
+        const iIdx = gnmNameToIdx[`${side}_hand_index_1`];
+        const iPnk = gnmNameToIdx[`${side}_hand_pinky_1`];
+        if (bIdx && bPnk && typeof iIdx === 'number' && typeof iPnk === 'number') {
+          const pI = new THREE.Vector3(), pP = new THREE.Vector3();
+          bIdx.getWorldPosition(pI); bPnk.getWorldPosition(pP);
+          const gI = gnmBind[iIdx], gP = gnmBind[iPnk];
+          palmRef[side] = {
+            tgt: pI.sub(pP).normalize(),
+            gnm: new THREE.Vector3(gI[0] - gP[0], gI[1] - gP[1], gI[2] - gP[2]).normalize(),
+          };
+        }
+      }
+
+      const alignByGnm = {};
       const entries = [];
       for (const [gnmName, bone] of Object.entries(boneMap)) {
         const gnmIdx = gnmNameToIdx[gnmName];
         if (typeof gnmIdx !== 'number') continue;
-        // Skip eye joints unless explicitly present and facing cleanly
         const restWorldQ = new THREE.Quaternion();
         bone.getWorldQuaternion(restWorldQ);
 
-        const alignQ = new THREE.Quaternion(); // identity default (torso/neck/head/feet)
+        let alignQ = new THREE.Quaternion(); // identity default (torso/neck/head/feet/eyes)
         const childGnmName = ALIGN_CHILD[gnmName];
         if (childGnmName && boneMap[childGnmName] && typeof gnmNameToIdx[childGnmName] === 'number') {
           const cIdx = gnmNameToIdx[childGnmName];
@@ -405,22 +457,38 @@
           const bp = gnmBind[gnmIdx], cp = gnmBind[cIdx];
           const uGnm = new THREE.Vector3(cp[0] - bp[0], cp[1] - bp[1], cp[2] - bp[2]);
           if (uTgt.lengthSq() > 1e-6 && uGnm.lengthSq() > 1e-6) {
-            uTgt.normalize();
-            uGnm.normalize();
-            // Shortest arc rotating target rest limb direction -> GNM rest limb direction (45° A-pose <-> 0° T-pose!)
-            alignQ.setFromUnitVectors(uTgt, uGnm);
+            const side = gnmName.startsWith('left_') ? 'left' : (gnmName.startsWith('right_') ? 'right' : null);
+            const isHandOrFinger = gnmName.includes('_hand');
+            if (isHandOrFinger && side && palmRef[side]) {
+              // Full 2-vector swing + twist frame alignment for hands & fingers!
+              alignQ = computeFrameAlignQ(uTgt, palmRef[side].tgt, uGnm, palmRef[side].gnm);
+            } else {
+              // Use world +Z forward as secondary twist anchor for arms/shoulders/legs
+              const fwd = new THREE.Vector3(0, 0, 1);
+              alignQ = computeFrameAlignQ(uTgt, fwd, uGnm, fwd);
+            }
           }
         }
+        alignByGnm[gnmName] = alignQ;
         // Depth in Three.js scene graph guarantees strict parent-before-child evaluation order
         let depth = 0, p = bone.parent;
         while (p) { depth++; p = p.parent; }
         entries.push({ gnmName, gnmIdx, bone, restWorldQ, alignQ, depth });
+      }
+      // Distal finger phalanges (`*_3`) have no `_4` bone in boneMap -> inherit parent `*_2`'s exact 3D frame alignment!
+      for (const ent of entries) {
+        if (ent.gnmName.endsWith('_3') && ent.gnmName.includes('_hand_')) {
+          const parentName = ent.gnmName.slice(0, -2) + '_2';
+          if (alignByGnm[parentName]) ent.alignQ.copy(alignByGnm[parentName]);
+        }
       }
       entries.sort((a, b) => a.depth - b.depth);
       orderedEntries = entries;
 
       // Pre-resolve ARKit-51 -> morphTargetIndices for each SkinnedMesh
       const arkitNames = motionRig.arkit_names || [];
+      arkitNameToIdx = {};
+      for (let k = 0; k < arkitNames.length; k++) arkitNameToIdx[arkitNames[k]] = k;
       for (const mt of morphTargets) {
         mt.resolved = new Array(arkitNames.length);
         for (let k = 0; k < arkitNames.length; k++) {
@@ -453,6 +521,12 @@
       activeModelUrl = url;
       boneMap = collectBones(gltf);
       computeFacingAndScale(gltf.scene, boneMap);
+      lookdevCtrl = (window.GNMSkinLookdev && window.GNMSkinLookdev.enhanceAvatarLookdev)
+        ? window.GNMSkinLookdev.enhanceAvatarLookdev(gltf.scene, renderer, url)
+        : null;
+      physicsCtrl = (window.GNMSkinLookdev && window.GNMSkinLookdev.createSecondaryPhysics)
+        ? window.GNMSkinLookdev.createSecondaryPhysics(gltf.scene)
+        : null;
       collectMaterialsAndMorphs(gltf.scene);
       if (motionRig) bindToMotionRig();
       return { heightCm, mappedBones: Object.keys(boneMap).length, morphMeshes: morphTargets.length };
@@ -515,6 +589,10 @@
         ent.bone.updateMatrixWorld(true);
       }
 
+      if (physicsCtrl && window.GNMSkinLookdev && window.GNMSkinLookdev.stepSecondaryPhysics) {
+        window.GNMSkinLookdev.stepSecondaryPhysics(physicsCtrl, f);
+      }
+
       // 3. Soft anti-penetration floor clamp so feet stay solidly grounded
       if (footLock && (boneMap.left_foot || boneMap.right_foot)) {
         let minFootY = Infinity;
@@ -552,6 +630,9 @@
               if (w > inf[ii]) inf[ii] = Math.min(1.0, w);
             }
           }
+        }
+        if (lookdevCtrl && window.GNMSkinLookdev) {
+          window.GNMSkinLookdev.updateWrinkles(lookdevCtrl, arkit, aBase, arkitNameToIdx);
         }
       }
       void _mParent;

@@ -12,7 +12,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import struct
+import subprocess
 import time
 import urllib.request
 from pathlib import Path
@@ -20,6 +22,7 @@ from typing import Any
 
 MAX_GLB_UPLOAD_BYTES = 150 * 1024 * 1024
 ALLOWED_MODEL_EXTS = {".glb", ".vrm"}
+THUMB_SCRIPT_PATH = Path(__file__).resolve().parents[2] / "tools" / "render_avatar_thumbs.py"
 
 BUILTIN_EXTERNAL_SPECS: list[dict[str, str]] = [
     {
@@ -167,9 +170,11 @@ class ExternalAvatarStore:
     def __init__(self, avatars_dir: Path) -> None:
         self.avatars_dir = Path(avatars_dir)
         self.external_dir = self.avatars_dir / "external"
+        self.thumbs_dir = self.external_dir / "thumbs"
         self.humanoit_drop_dir = self.avatars_dir / "humanoit_drop"
         self.registry_path = self.external_dir / "registry.json"
         self.external_dir.mkdir(parents=True, exist_ok=True)
+        self.thumbs_dir.mkdir(parents=True, exist_ok=True)
         self.humanoit_drop_dir.mkdir(parents=True, exist_ok=True)
 
     def _load_registry(self) -> list[dict[str, Any]]:
@@ -239,6 +244,7 @@ class ExternalAvatarStore:
                 info = inspect_glb_metadata(fp)
             except Exception:
                 continue
+            tp = self.get_thumb_path(aid)
             items.append({
                 "id": aid,
                 "name": f"Humanoit · {fp.stem}",
@@ -248,6 +254,8 @@ class ExternalAvatarStore:
                 "builtin": False,
                 "from_drop_dir": True,
                 "model_url": f"/api/avatars/external/{aid}/model",
+                "has_thumb": tp is not None,
+                "thumb_url": f"/api/avatars/external/{aid}/thumb?t={int(tp.stat().st_mtime)}" if tp else "",
                 "created_at": int(fp.stat().st_mtime),
                 **info,
             })
@@ -263,10 +271,13 @@ class ExternalAvatarStore:
             fp = self.external_dir / str(it.get("filename", ""))
             if not fp.is_file():
                 continue
+            tp = self.get_thumb_path(str(it["id"]))
             rec = {
                 **it,
                 "render_mode": "glb",
                 "model_url": f"/api/avatars/external/{it['id']}/model",
+                "has_thumb": tp is not None,
+                "thumb_url": f"/api/avatars/external/{it['id']}/thumb?t={int(tp.stat().st_mtime)}" if tp else "",
             }
             if it.get("builtin"):
                 builtins.append(rec)
@@ -314,6 +325,7 @@ class ExternalAvatarStore:
         registry = self._load_registry()
         registry.append(entry)
         self._save_registry(registry)
+        self.render_thumb(aid, dst)
         return entry
 
     def import_from_url(self, url: str, name: str | None = None) -> dict[str, Any]:
@@ -359,6 +371,36 @@ class ExternalAvatarStore:
                 return fp if fp.is_file() else None
         return None
 
+    def get_thumb_path(self, avatar_id: str) -> Path | None:
+        if not avatar_id:
+            return None
+        safe = re.sub(r"[^a-zA-Z0-9_-]+", "", str(avatar_id))
+        if not safe:
+            return None
+        for ext in (".jpg", ".png"):
+            cand = self.thumbs_dir / f"{safe}{ext}"
+            if cand.is_file() and cand.stat().st_size > 256:
+                return cand
+        return None
+
+    def render_thumb(self, avatar_id: str, model_path: Path) -> Path | None:
+        """Best-effort Blender studio bust thumbnail generation for newly imported GLB/VRM models."""
+        blender = shutil.which("blender") or ("/opt/homebrew/bin/blender" if Path("/opt/homebrew/bin/blender").is_file() else None)
+        if not blender or not THUMB_SCRIPT_PATH.is_file() or not model_path.is_file():
+            return None
+        out = self.thumbs_dir / f"{avatar_id}.jpg"
+        try:
+            subprocess.run(
+                [blender, "--background", "--python", str(THUMB_SCRIPT_PATH), "--", "--in-file", str(model_path), "--out-img", str(out)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=45,
+                check=False,
+            )
+        except Exception:
+            return None
+        return out if out.is_file() and out.stat().st_size > 256 else None
+
     def has_avatar(self, avatar_id: str) -> bool:
         return self.get_model_path(avatar_id) is not None
 
@@ -368,6 +410,9 @@ class ExternalAvatarStore:
             if not fp:
                 raise FileNotFoundError(f"未找到模型: {avatar_id}")
             fp.unlink(missing_ok=True)
+            tp = self.get_thumb_path(avatar_id)
+            if tp:
+                tp.unlink(missing_ok=True)
             return
         registry = self._load_registry()
         target = next((it for it in registry if it.get("id") == avatar_id), None)
@@ -377,6 +422,9 @@ class ExternalAvatarStore:
             raise ValueError("内置贴图角色不可删除。")
         fp = self.external_dir / str(target.get("filename", ""))
         fp.unlink(missing_ok=True)
+        tp = self.get_thumb_path(avatar_id)
+        if tp:
+            tp.unlink(missing_ok=True)
         self._save_registry([it for it in registry if it.get("id") != avatar_id])
 
 

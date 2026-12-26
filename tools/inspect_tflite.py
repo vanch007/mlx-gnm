@@ -281,7 +281,7 @@ def main() -> None:
   parser.add_argument(
       "--output",
       type=Path,
-      default=Path("/Users/vanch/mlx-gnm/docs/tflite_op_census.json"),
+      default=Path(__file__).resolve().parents[1] / "docs" / "tflite_op_census.json",
       help="Output JSON path.",
   )
   args = parser.parse_args()

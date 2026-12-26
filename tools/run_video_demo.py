@@ -305,10 +305,11 @@ def _compose_studio_frame(
 
 
 def main() -> int:
+    repo_root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description="Run pure-MLX GNM v4 video demo.")
-    parser.add_argument("--input", type=Path, default=Path("/Users/vanch/mlx-gnm/benchmarks/musk_input.mp4"))
-    parser.add_argument("--output", type=Path, default=Path("/Users/vanch/mlx-gnm/benchmarks/musk_mlx_gnm_demo.mp4"))
-    parser.add_argument("--stats", type=Path, default=Path("/Users/vanch/mlx-gnm/benchmarks/musk_demo_stats.json"))
+    parser.add_argument("--input", type=Path, default=repo_root / "benchmarks" / "musk_input.mp4")
+    parser.add_argument("--output", type=Path, default=repo_root / "benchmarks" / "musk_mlx_gnm_demo.mp4")
+    parser.add_argument("--stats", type=Path, default=repo_root / "benchmarks" / "musk_demo_stats.json")
     parser.add_argument("--glr-preset", default="vit_large", choices=["vit_large", "edge_xxs"])
     parser.add_argument("--init-steps", type=int, default=400)
     parser.add_argument("--track-steps", type=int, default=50)
@@ -316,7 +317,7 @@ def main() -> int:
     parser.add_argument("--save-checks", action="store_true", default=True)
     args = parser.parse_args()
 
-    root_dir = Path("/Users/vanch/mlx-gnm")
+    root_dir = repo_root
     artifacts_dir = root_dir / "artifacts"
     glr_dir = artifacts_dir / f"glr_{args.glr_preset}"
     gmr_dir = artifacts_dir / "gmr_vit_large"

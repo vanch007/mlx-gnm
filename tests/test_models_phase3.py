@@ -12,7 +12,7 @@ import numpy as np
 from mlx_gnm.models.glr_mlx import GLRMLX
 from mlx_gnm.models.gmr_mlx import GMRMLX
 
-ROOT = Path("/Users/vanch/mlx-gnm")
+ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "golden"
 GLR_LARGE_DIR = ROOT / "artifacts" / "glr_vit_large"
 GMR_LARGE_DIR = ROOT / "artifacts" / "gmr_vit_large"

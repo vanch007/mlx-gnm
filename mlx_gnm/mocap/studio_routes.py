@@ -221,6 +221,15 @@ def make_handler(engine: GNMStudioEngine, projects: StudioProjectManager, avatar
                         self._send_bytes(mp.read_bytes(), "model/gltf-binary")
                         return
                 self.send_error(404)
+            elif parsed.startswith("/api/avatars/external/") and parsed.endswith("/thumb"):
+                parts = parsed.strip("/").split("/")
+                if len(parts) == 5 and ext_avatars is not None:
+                    tp = ext_avatars.get_thumb_path(parts[3])
+                    if tp and tp.is_file():
+                        ctype = mimetypes.guess_type(str(tp))[0] or "image/jpeg"
+                        self._send_bytes(tp.read_bytes(), ctype)
+                        return
+                self.send_error(404)
             elif parsed.startswith("/api/avatars/") and parsed.endswith("/thumb"):
                 parts = parsed.strip("/").split("/")
                 if len(parts) == 4 and avatar_lib:

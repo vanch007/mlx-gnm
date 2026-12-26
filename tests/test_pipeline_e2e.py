@@ -9,7 +9,7 @@ import numpy as np
 
 from mlx_gnm.pipeline import GNMPipeline, render_preview_png
 
-ROOT = Path("/Users/vanch/mlx-gnm")
+ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "golden"
 PREVIEW_OUT = ROOT / "benchmarks" / "preview_mlx_gnm.png"
 
