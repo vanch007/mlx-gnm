@@ -654,7 +654,7 @@
 
     const scene = new THREE.Scene();
     const bgLightColor = new THREE.Color(0xf4f7fb);
-    const bgDarkColor = new THREE.Color(0x10141c);
+    const bgDarkColor = new THREE.Color(0x161d29);
 
     // Camera 1 (Center Pane): Locked per-frame to Source Video camera pose & FOV
     const cameraSource = new THREE.PerspectiveCamera(47, 9 / 16, 0.05, 50);
@@ -711,7 +711,8 @@
     const sd = 2.0;
     keyLight.shadow.camera.left = -sd; keyLight.shadow.camera.right = sd;
     keyLight.shadow.camera.top = sd; keyLight.shadow.camera.bottom = -sd;
-    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.055;
     scene.add(keyLight);
     const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.45);
     fillLight.position.set(-2.6, 1.6, 1.8);
@@ -729,6 +730,10 @@
 
     const gridHelper = new THREE.PolarGridHelper(2.4, 12, 6, 64, 0xcbd5e1, 0xe2e8f0);
     gridHelper.position.y = 0.001;
+    if (gridHelper.material) {
+      gridHelper.material.transparent = true;
+      gridHelper.material.opacity = 0.65;
+    }
     scene.add(gridHelper);
 
     // Meshes: shaded body + depth pre-pass (zero-overlap AR overlay) + wet corneal catchlights + wireframe + 3D skeleton
@@ -1185,7 +1190,7 @@
             hemiLight.intensity = 0.44;
             keyLight.intensity = 1.24;
             fillLight.intensity = 0.36;
-            rimLight.intensity = 0.78;
+            rimLight.intensity = isDark ? 1.05 : 0.78;
           } else {
             setStageVisibility('gnm');
             hemiLight.intensity = 0.72;
@@ -1591,6 +1596,7 @@
       isDark = !isDark;
       document.body.classList.toggle('dark', isDark);
       floorMat.opacity = isDark ? 0.42 : 0.16;
+      if (gridHelper.material) gridHelper.material.opacity = isDark ? 0.16 : 0.65;
       e.currentTarget.textContent = isDark ? T_('btn_light') : T_('btn_dark');
       drawOverlayBackdrop();
       renderDualView(false);
@@ -2251,7 +2257,9 @@
       curFrameFloat = 0.0;
       lastShownFrame = -1;
       lastPresentedFrame = -1;
-      document.getElementById('fps-label').textContent = `${Math.round(topo.fps)} fps · 68 实时骨骼 (64主+4胸臀)`;
+      document.getElementById('fps-label').textContent = lang === 'zh'
+        ? `${Math.round(topo.fps)} fps · 68 实时骨骼 (64主+4胸臀)`
+        : `${Math.round(topo.fps)} fps · 65 Bones · 51 ARKit Morphs`;
       document.getElementById('ref-sync-tag').textContent = `${Math.round(topo.fps)} fps ${lang === 'zh' ? '同步中' : 'synced'}`;
       const pnameEl = document.getElementById('btn-projects-name');
       if (pnameEl && topo.project_name) pnameEl.textContent = topo.project_name;
@@ -2289,6 +2297,29 @@
       getLang: () => lang,
       getAvatarId: () => state.avatar_id || 'source',
       getRenderMode: () => activeRenderMode,
+      getNumFrames: () => (topo ? topo.num_frames : 0),
+      getHeadPos: () => {
+        const hp = (glbDriver && glbDriver.hasModel()) ? glbDriver.getHeadWorldPos() : new THREE.Vector3(0, 1.56, 0);
+        return [hp.x, hp.y, hp.z];
+      },
+      pauseAtFrame: (fInt) => {
+        if (playing) togglePlay();
+        curFrameFloat = fInt;
+        renderExactFrameAtomic(fInt, true);
+      },
+      setOrbitCamera: (px, py, pz, tx, ty, tz, fov) => {
+        camLerp = null;
+        turntable = false;
+        if (orbitSourceCam) setOrbitSourceCam(false);
+        if (typeof fov === 'number' && Math.abs(cameraOrbit.fov - fov) > 0.01) {
+          cameraOrbit.fov = fov;
+          cameraOrbit.updateProjectionMatrix();
+        }
+        cameraOrbit.position.set(px, py, pz);
+        controls.target.set(tx, ty, tz);
+        controls.update();
+        renderDualView(true);
+      },
       setAvatar: async (avatarId, avatarName, meta) => {
         state.avatar_id = avatarId || 'source';
         activeAvatarMeta = meta || null;
