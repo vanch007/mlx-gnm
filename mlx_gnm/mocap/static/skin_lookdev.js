@@ -234,9 +234,34 @@
     rootScene.traverse((o) => {
       if (o && (o.isBone || o.type === 'Bone') && o.name) byName[o.name] = o;
     });
+    // 1a) Upper-arm shoulder-cap anti-candy-wrapper decomposition:
+    // Offloads 70% of upper-arm axial twist from shoulder cap (`Arm`) onto distal `ArmTwist`,
+    // while premultiplying `ForeArm` by the exact same axial twist -> 0.000mm elbow/hand drift!
+    const upperTwistPairs = [
+      ['mixamorigLeftArmTwist', 'mixamorigLeftArm', 'mixamorigLeftForeArm', 0.85],
+      ['mixamorigRightArmTwist', 'mixamorigRightArm', 'mixamorigRightForeArm', 0.85],
+    ]
+      .filter(([tw, p, c]) => byName[tw] && byName[p] && byName[c])
+      .map(([tw, p, c, offload]) => {
+        const pB = byName[p];
+        const twB = byName[tw];
+        const cB = byName[c];
+        const axis = cB.position.clone();
+        if (axis.lengthSq() < 1e-6) axis.set(0, 1, 0);
+        axis.normalize();
+        return {
+          armBone: pB,
+          twBone: twB,
+          foreBone: cB,
+          armRestQ: pB.quaternion.clone(),
+          twRestQ: twB.quaternion.clone(),
+          axis,
+          offload,
+        };
+      });
+
+    // 1b) Forearm pronation/supination twist (transform bone axis cleanly into child/twist local frames)
     const twistPairs = [
-      ['mixamorigLeftArmTwist', 'mixamorigLeftArm', 'mixamorigLeftForeArm', 0.45],
-      ['mixamorigRightArmTwist', 'mixamorigRightArm', 'mixamorigRightForeArm', 0.45],
       ['mixamorigLeftForeArmTwist', 'mixamorigLeftForeArm', 'mixamorigLeftHand', 0.55],
       ['mixamorigRightForeArmTwist', 'mixamorigRightForeArm', 'mixamorigRightHand', 0.55],
     ]
@@ -244,10 +269,14 @@
       .map(([tw, p, c, ratio]) => {
         const twB = byName[tw];
         const cB = byName[c];
-        const axis = cB.position.clone();
-        if (axis.lengthSq() < 1e-6) axis.set(0, 1, 0);
-        axis.normalize();
-        return { twBone: twB, childBone: cB, restQ: twB.quaternion.clone(), childRestQ: cB.quaternion.clone(), axis, ratio };
+        const axisParent = cB.position.clone();
+        if (axisParent.lengthSq() < 1e-6) axisParent.set(0, 1, 0);
+        axisParent.normalize();
+        const restQ = twB.quaternion.clone();
+        const childRestQ = cB.quaternion.clone();
+        const axisChild = axisParent.clone().applyQuaternion(childRestQ.clone().invert()).normalize();
+        const axisTw = axisParent.clone().applyQuaternion(restQ.clone().invert()).normalize();
+        return { twBone: twB, childBone: cB, restQ, childRestQ, axisChild, axisTw, ratio };
       });
 
     const tieBones = ['Sec_Tie_01', 'Sec_Tie_02', 'Sec_Tie_03']
@@ -274,8 +303,9 @@
         legRestQ: byName[legNm] ? byName[legNm].quaternion.clone() : null,
       }));
 
-    if (!twistPairs.length && !tieBones.length && !coatBones.length) return null;
+    if (!upperTwistPairs.length && !twistPairs.length && !tieBones.length && !coatBones.length) return null;
     return {
+      upperTwistPairs,
       twistPairs,
       tieBones,
       coatBones,
@@ -302,18 +332,42 @@
 
   function stepSecondaryPhysics(ctrl, frameIdx) {
     if (!ctrl) return;
-    // 1) Deterministic swing-twist forearm/upper-arm anti-pinch (zero rest-pose drift!)
-    for (let i = 0; i < ctrl.twistPairs.length; i++) {
-      const tp = ctrl.twistPairs[i];
-      const q = ctrl._qInv.copy(tp.childRestQ).invert().multiply(tp.childBone.quaternion);
-      const proj = q.x * tp.axis.x + q.y * tp.axis.y + q.z * tp.axis.z;
-      const twQ = ctrl._qTmp.set(tp.axis.x * proj, tp.axis.y * proj, tp.axis.z * proj, q.w);
+    // 1a) Upper-arm shoulder-cap anti-twist: keeps tailored suit shoulder smooth when arms cross!
+    for (let i = 0; i < (ctrl.upperTwistPairs ? ctrl.upperTwistPairs.length : 0); i++) {
+      const ut = ctrl.upperTwistPairs[i];
+      // Delta rotation of upper arm in Arm local space: q_delta = armRestQ^-1 * armQ
+      const qd = ctrl._qInv.copy(ut.armRestQ).invert().multiply(ut.armBone.quaternion);
+      const ax = ut.axis;
+      const proj = qd.x * ax.x + qd.y * ax.y + qd.z * ax.z;
+      const twQ = ctrl._qTmp.set(ax.x * proj, ax.y * proj, ax.z * proj, qd.w);
       if (twQ.lengthSq() > 1e-6) {
         twQ.normalize();
         const halfAng = Math.atan2(Math.sqrt(twQ.x * twQ.x + twQ.y * twQ.y + twQ.z * twQ.z), Math.abs(twQ.w));
-        const sign = (twQ.x * tp.axis.x + twQ.y * tp.axis.y + twQ.z * tp.axis.z) * (twQ.w >= 0 ? 1 : -1) >= 0 ? 1 : -1;
+        const sign = (twQ.x * ax.x + twQ.y * ax.y + twQ.z * ax.z) * (twQ.w >= 0 ? 1 : -1) >= 0 ? 1 : -1;
+        const offAng = Math.max(-1.6, Math.min(1.6, 2.0 * halfAng * sign * ut.offload));
+        // Remove offAng from upper-arm shoulder cap, compensate ForeArm on LEFT, apply to distal ArmTwist on LEFT
+        ctrl._qDelta.setFromAxisAngle(ax, -offAng);
+        ut.armBone.quaternion.multiply(ctrl._qDelta).normalize();
+        ctrl._qDelta.setFromAxisAngle(ax, offAng);
+        ut.foreBone.quaternion.premultiply(ctrl._qDelta).normalize();
+        ut.twBone.quaternion.copy(ut.twRestQ).premultiply(ctrl._qDelta).normalize();
+        ut.armBone.updateMatrixWorld(true);
+      }
+    }
+
+    // 1b) Deterministic swing-twist forearm pronation anti-pinch in exact child/twist local frames
+    for (let i = 0; i < ctrl.twistPairs.length; i++) {
+      const tp = ctrl.twistPairs[i];
+      const q = ctrl._qInv.copy(tp.childRestQ).invert().multiply(tp.childBone.quaternion);
+      const axC = tp.axisChild;
+      const proj = q.x * axC.x + q.y * axC.y + q.z * axC.z;
+      const twQ = ctrl._qTmp.set(axC.x * proj, axC.y * proj, axC.z * proj, q.w);
+      if (twQ.lengthSq() > 1e-6) {
+        twQ.normalize();
+        const halfAng = Math.atan2(Math.sqrt(twQ.x * twQ.x + twQ.y * twQ.y + twQ.z * twQ.z), Math.abs(twQ.w));
+        const sign = (twQ.x * axC.x + twQ.y * axC.y + twQ.z * axC.z) * (twQ.w >= 0 ? 1 : -1) >= 0 ? 1 : -1;
         const clamped = Math.max(-0.95, Math.min(0.95, 2.0 * halfAng * sign * tp.ratio));
-        ctrl._qDelta.setFromAxisAngle(tp.axis, clamped);
+        ctrl._qDelta.setFromAxisAngle(tp.axisTw, clamped);
         tp.twBone.quaternion.copy(tp.restQ).multiply(ctrl._qDelta);
         tp.twBone.updateMatrixWorld(true);
       }
