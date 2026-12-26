@@ -1,4 +1,5 @@
 artifacts/
+outputs/
 third_party/
 golden/
 .venv-*/
@@ -14,3 +15,18 @@ __pycache__/
 .DS_Store
 benchmarks/musk_check_*.png
 benchmarks/hook_qc_*.png
+.ai_memory.md
+.ai_project.md
+*.glb
+*.vrm
+*.fbx
+*.bvh
+benchmarks/body_v2_*.png
+benchmarks/body_vid_*.png
+benchmarks/user_check_*.png
+benchmarks/gnm_body_check.png
+benchmarks/user_*stats.json
+benchmarks/gnm_body_demo_stats.json
+tools/run_user_body_demo.py
+tools/run_user_fast_demo.py
+tools/fit_mhr_to_gnm_body.py

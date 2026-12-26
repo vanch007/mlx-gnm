@@ -44,6 +44,7 @@ _RIG_FLAT_KEYS = (
     f"{_RIG_KEY_PREFIX}twist_fractions",
 )
 _DEFAULT_HEAD_NPZ = Path("~/.cache/gnm/models/v4_0/gnm_head.npz")
+_DEFAULT_BODY_NPZ = Path("~/.cache/gnm/models/v4_0/gnm_body.npz")
 _DEFAULT_LANDMARKS_DIR = (
     Path(__file__).resolve().parents[2]
     / "third_party"
@@ -539,6 +540,7 @@ class GNMShapeMLX:
         vertex_groups: mx.array | None = None,
         vertex_group_names: tuple[str, ...] = (),
         deformation_rig: DeformationRigMLX | None = None,
+        skeletal_pca_mapping: mx.array | None = None,
     ) -> None:
         self.version = version
         self.variant = variant
@@ -567,6 +569,7 @@ class GNMShapeMLX:
         self.vertex_groups = vertex_groups
         self.vertex_group_names = vertex_group_names
         self.deformation_rig = deformation_rig
+        self.skeletal_pca_mapping = skeletal_pca_mapping
 
         self._vertex_group_names_lookup: dict[str, int] = {
             name: i for i, name in enumerate(self.vertex_group_names)
@@ -672,6 +675,15 @@ class GNMShapeMLX:
             if "vertex_group_names" in keys
             else (),
             deformation_rig=rig if (rig is not None and rig.has_helper_joints) else None,
+            skeletal_pca_mapping=_as_mx_float(raw["skeletal_pca_mapping"])
+            if "skeletal_pca_mapping" in keys
+            and raw["skeletal_pca_mapping"] is not None
+            and not (
+                isinstance(raw["skeletal_pca_mapping"], np.ndarray)
+                and raw["skeletal_pca_mapping"].dtype == object
+                and raw["skeletal_pca_mapping"].item() is None
+            )
+            else None,
         )
 
     @classmethod
@@ -683,6 +695,17 @@ class GNMShapeMLX:
     ) -> GNMShapeMLX:
         """Loads the cached GNM v4.0 HEAD model."""
         path = Path(npz_path) if npz_path is not None else _DEFAULT_HEAD_NPZ
+        return cls.from_npz(path, rotation_frame=rotation_frame)
+
+    @classmethod
+    def from_default_body(
+        cls,
+        npz_path: str | Path | None = None,
+        *,
+        rotation_frame: JointRotationFrame | str | None = None,
+    ) -> GNMShapeMLX:
+        """Loads the cached GNM v4.0 BODY (preview) model."""
+        path = Path(npz_path) if npz_path is not None else _DEFAULT_BODY_NPZ
         return cls.from_npz(path, rotation_frame=rotation_frame)
 
     @property
@@ -939,7 +962,8 @@ class GNMShapeMLX:
 
         vertices = self.vertex_positions_bind_pose(identity, expression)
         joints = self.joint_positions_bind_pose(identity)
-        vertices = vertices + self.compute_pose_correctives(rotations)
+        if self.pose_correctives_regressor is not None:
+            vertices = vertices + self.compute_pose_correctives(rotations)
         return self.vertex_positions_world(vertices, joints, rotations, translation)
 
     @staticmethod
@@ -1050,3 +1074,78 @@ class GNMShapeMLX:
     ) -> np.ndarray:
         """Returns integer indices of vertices belonging to the given group(s)."""
         return np.where(self.vertex_group_mask(*names, threshold=threshold))[0]
+
+    # --- 61-dim analytical bone-scale & decoupled identity helpers (GNM Body) ---
+
+    def identity_region_slices(self) -> dict[str, np.ndarray]:
+        """Groups identity indices by semantic prefix (`skel`, `body`, `face`, `teeth`, `hand`, `eyes`)."""
+        groups: dict[str, list[int]] = {}
+        for idx, name in enumerate(self.identity_names):
+            prefix = name.split("_", 1)[0]
+            groups.setdefault(prefix, []).append(idx)
+        return {k: np.asarray(v, dtype=np.int32) for k, v in groups.items()}
+
+    def bone_scale_std(self) -> np.ndarray:
+        """Returns marginal 1-sigma per-bone axial length scale stds `(K,)`."""
+        if self.skeletal_pca_mapping is None:
+            raise ValueError("Model does not provide skeletal_pca_mapping.")
+        mapping = np.asarray(self.skeletal_pca_mapping, dtype=np.float32)
+        return np.linalg.norm(mapping, axis=0).astype(np.float32)
+
+    def sample_skeletal_identity(self, z: mx.array | np.ndarray) -> mx.array:
+        """Maps standard normal latents `z (..., K)` -> correlated bone-scale deltas `c = z @ W`."""
+        if self.skeletal_pca_mapping is None:
+            raise ValueError("Model does not provide skeletal_pca_mapping.")
+        z_mx = _as_mx_float(z, dtype=self.skeletal_pca_mapping.dtype)
+        return mx.matmul(z_mx, self.skeletal_pca_mapping)
+
+    def edit_bone_scales(
+        self,
+        identity: np.ndarray | mx.array,
+        bone_deltas: Mapping[str, float],
+    ) -> np.ndarray:
+        """Returns a copy of `identity` with named bone-length deltas applied cleanly.
+
+        Supports both exact skeletal names (`skel_left_leg`, `left_leg`) and friendly group
+        aliases (`legs`, `arms`, `spine`, `neck`, `head`, `shoulders`, `hands`, `feet`).
+        """
+        out = np.asarray(identity, dtype=np.float32).copy()
+        # In GNM Body, `skel_<child>` scales the bone segment `parent -> child`:
+        #   thigh = skel_*_knee, shin = skel_*_foot, upper_arm = skel_*_elbow, forearm = skel_*_hand
+        alias_exact: dict[str, tuple[str, ...]] = {
+            "legs": ("skel_left_knee", "skel_right_knee", "skel_left_foot", "skel_right_foot"),
+            "arms": ("skel_left_elbow", "skel_right_elbow", "skel_left_hand", "skel_right_hand"),
+            "shoulders": ("skel_left_shoulder", "skel_right_shoulder", "skel_left_arm", "skel_right_arm"),
+            "spine": ("skel_spine_1", "skel_spine_2", "skel_spine_3"),
+            "neck": ("skel_neck",),
+            "head": ("skel_head",),
+            "feet": ("skel_left_toe_base", "skel_right_toe_base"),
+            "hips": ("skel_left_leg", "skel_right_leg"),
+        }
+        skel_names = [
+            (i, n) for i, n in enumerate(self.identity_names) if n.startswith("skel_")
+        ]
+        for key, delta in bone_deltas.items():
+            low = key.lower()
+            d_val = float(delta)
+            matched = False
+            if low in alias_exact:
+                wanted = set(alias_exact[low])
+                for i, name in skel_names:
+                    if name.lower() in wanted:
+                        out[..., i] += d_val
+                        matched = True
+            elif low == "hands":
+                for i, name in skel_names:
+                    if any(tok in name.lower() for tok in ("thumb", "index", "middle", "ring", "pinky")):
+                        out[..., i] += d_val
+                        matched = True
+            else:
+                target = low if low.startswith("skel_") else f"skel_{low}"
+                for i, name in skel_names:
+                    if name.lower() == target:
+                        out[..., i] += d_val
+                        matched = True
+            if not matched:
+                raise KeyError(f"Unknown bone scale key or alias: {key!r}")
+        return out

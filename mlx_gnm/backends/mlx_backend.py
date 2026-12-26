@@ -1,6 +1,6 @@
 """Pure-MLX InferenceBackend conforming to GNM's backend contract.
 
-See `/Users/vanch/mlx-gnm/docs/licenses_and_arch_notes.md` Section 4.
+See `docs/licenses_and_arch_notes.md` Section 4.
 Stateless with respect to selected signature (thread-safe across concurrent callers).
 """
 
@@ -57,6 +57,8 @@ class BackendOptions:
   """Execution options shared across `InferenceBackend` implementations."""
 
   accelerator: Accelerator | str = Accelerator.GPU
+  precision: str = "fp32"
+  compile_graph: bool = True
 
   def __post_init__(self) -> None:
     object.__setattr__(self, "accelerator", resolve_accelerator(self.accelerator))
@@ -139,7 +141,14 @@ class MLXBackend(InferenceBackend):
       )
     opts = options if options is not None else BackendOptions(accelerator=Accelerator.GPU)
     device = mx.gpu if opts.accelerator == Accelerator.GPU else mx.cpu
-    graph = TFLiteMLXGraph(model_dir, device=device)
+    # CPU fallback runs FP32 for broad kernel support; GPU supports selective fp16_mixed/bf16_mixed.
+    precision = opts.precision if opts.accelerator == Accelerator.GPU else "fp32"
+    graph = TFLiteMLXGraph(
+        model_dir,
+        device=device,
+        precision=precision,
+        compile_graph=opts.compile_graph,
+    )
     return cls(graph, options=opts)
 
   @property

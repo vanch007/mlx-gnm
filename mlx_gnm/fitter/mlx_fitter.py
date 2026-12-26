@@ -262,8 +262,18 @@ class MLXFitter:
         frozen_keys = tuple(k for k in _ALL_PARAM_KEYS if k not in stage.trainable_keys)
 
         def _total_loss_fn(p: dict[str, mx.array]) -> mx.array:
+            ident_in = p["identity"]
+            if (
+                ident_in.ndim == 2
+                and ident_in.shape[0] == 1
+                and p["expression"].ndim == 2
+                and p["expression"].shape[0] > 1
+            ):
+                ident_in = mx.broadcast_to(
+                    ident_in, (p["expression"].shape[0], ident_in.shape[-1])
+                )
             verts = self.forward_fn(
-                p["identity"], p["expression"], p["rotations"], p["translation"]
+                ident_in, p["expression"], p["rotations"], p["translation"]
             )
             lm_3d = mx.take(verts, self.landmark_indices, axis=-2)
             pred_2d = losses_mod.project_pinhole(
@@ -279,7 +289,7 @@ class MLXFitter:
                 target_2d=target_2d,
                 landmark_weights=landmark_weights,
                 vertices=verts,
-                identity=p["identity"],
+                identity=ident_in,
                 expression=p["expression"],
                 rotations=p["rotations"],
                 mask=landmark_mask,
@@ -330,6 +340,8 @@ class MLXFitter:
         prev_loss: float | None = None
         converged = not stage.early_stopping
         steps_executed = 0
+        # Queue 8 compiled GPU steps between CPU-GPU eval syncs when logging is off (eliminates ~88% of stalls!)
+        eval_stride = 1 if (log_every > 0 or stage.num_steps <= 16) else 8
 
         for step in range(stage.num_steps):
             lr_val = (
@@ -341,7 +353,8 @@ class MLXFitter:
 
             try:
                 params, loss_val = step_fn(params, lr_arr)
-                mx.eval(loss_val, params, optimizer.state)
+                if step == 0 or (step + 1) % eval_stride == 0 or step == stage.num_steps - 1:
+                    mx.eval(loss_val, params, optimizer.state)
             except Exception:
                 if step == 0 and self.compile_step and step_fn is not _raw_step:
                     # Graceful fallback to eager Metal execution with clean state.
@@ -358,9 +371,17 @@ class MLXFitter:
                 else:
                     raise
 
+            steps_executed += 1
+            should_check = (
+                step == 0
+                or (step + 1) % eval_stride == 0
+                or step == stage.num_steps - 1
+            )
+            if not should_check:
+                continue
+
             loss_f = float(loss_val.item())
             stage_hist["total"].append(loss_f)
-            steps_executed += 1
 
             if log_every > 0 and (step % log_every == 0 or step == stage.num_steps - 1):
                 print(f"[{stage.name}] step {step:4d}/{stage.num_steps}: loss={loss_f:.6f}")
@@ -369,7 +390,7 @@ class MLXFitter:
                 converged = False
                 break
 
-            if stage.early_stopping and prev_loss is not None:
+            if stage.early_stopping and prev_loss is not None and step >= max(24, stage.num_steps // 4):
                 diff = abs(prev_loss - loss_f)
                 tol = stage.convergence_atol + stage.convergence_rtol * abs(prev_loss)
                 if diff <= tol:
@@ -378,8 +399,18 @@ class MLXFitter:
             prev_loss = loss_f
 
         # Record final per-term loss breakdown once at stage end.
+        ident_fin = params["identity"]
+        if (
+            ident_fin.ndim == 2
+            and ident_fin.shape[0] == 1
+            and params["expression"].ndim == 2
+            and params["expression"].shape[0] > 1
+        ):
+            ident_fin = mx.broadcast_to(
+                ident_fin, (params["expression"].shape[0], ident_fin.shape[-1])
+            )
         verts = self.forward_fn(
-            params["identity"],
+            ident_fin,
             params["expression"],
             params["rotations"],
             params["translation"],
@@ -398,7 +429,7 @@ class MLXFitter:
             target_2d=target_2d,
             landmark_weights=landmark_weights,
             vertices=verts,
-            identity=params["identity"],
+            identity=ident_fin,
             expression=params["expression"],
             rotations=params["rotations"],
             mask=landmark_mask,

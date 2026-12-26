@@ -17,11 +17,23 @@ from mlx_gnm.shape.gnm_mlx import (
     rotation_matrix_to_axis_angles,
     twist_angles,
 )
+from mlx_gnm.shape.semantic_sampler import (
+    Ethnicity,
+    Expression,
+    ExpressionSampler,
+    Gender,
+    IdentitySampler,
+)
 
 __all__ = [
     "DeformationRigMLX",
+    "Ethnicity",
+    "Expression",
+    "ExpressionSampler",
     "GNMLandmarksType",
     "GNMShapeMLX",
+    "Gender",
+    "IdentitySampler",
     "JointRotationFrame",
     "LandmarksConfiguration",
     "NO_TWIST_DRIVER",

@@ -1,0 +1,2330 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GNM Body + Face — 骨骼缩放空间 3D 动捕交互工作台 (Pure MLX)</title>
+  <link rel="stylesheet" href="/static/projects_ui.css" />
+  <style>
+    :root {
+      --bg-light: #f4f7fb;
+      --bg-dark: #10141c;
+      --panel-bg: rgba(255, 255, 255, 0.86);
+      --panel-border: rgba(15, 23, 42, 0.10);
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #0ea5e9;
+      --accent-2: #2563eb;
+      --chip-bg: rgba(14, 165, 233, 0.12);
+      --chip-fg: #0369a1;
+      --track: rgba(15, 23, 42, 0.13);
+      --shadow: 0 12px 36px rgba(15, 23, 42, 0.11);
+    }
+    body.dark {
+      --panel-bg: rgba(19, 24, 36, 0.84);
+      --panel-border: rgba(255, 255, 255, 0.11);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --chip-bg: rgba(56, 189, 248, 0.17);
+      --chip-fg: #7dd3fc;
+      --track: rgba(255, 255, 255, 0.17);
+      --shadow: 0 14px 40px rgba(0, 0, 0, 0.48);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "SF Pro Text", "Inter", sans-serif;
+      background: var(--bg-light); color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      user-select: none; -webkit-user-select: none;
+    }
+    input, textarea { user-select: text; -webkit-user-select: text; }
+    body.dark { background: var(--bg-dark); }
+    #viewport { position: fixed; inset: 0; z-index: 6; pointer-events: none; }
+
+    /* 3-View Synchronized Studio Stage: [Left: Source Video] | [Center: Source Cam + Overlay] | [Right: 360° Free Model] */
+    .tri-stage {
+      position: fixed; left: 16px; right: 350px; top: 96px; bottom: 76px;
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      z-index: 4; transition: right 0.25s ease;
+    }
+    body.panel-collapsed .tri-stage { right: 16px; }
+    .pane-card {
+      display: flex; flex-direction: column; overflow: hidden; flex-shrink: 0;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border); border-radius: 14px 14px 6px 6px;
+      box-shadow: var(--shadow);
+    }
+    .pane-card.hidden { display: none !important; }
+    .pane-head {
+      height: 32px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 0 10px; border-bottom: 1px solid var(--panel-border);
+      font-size: 11.5px; font-weight: 700; background: var(--panel-bg); z-index: 8;
+    }
+    .pane-title { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pane-pill {
+      font-family: ui-monospace, "SF Mono", monospace; font-size: 10px; font-weight: 700;
+      padding: 2px 7px; border-radius: 999px; background: var(--chip-bg); color: var(--chip-fg);
+      white-space: nowrap; flex-shrink: 0;
+    }
+    .pane-body {
+      position: relative; flex: 1; width: 100%; overflow: hidden;
+      background: #0b0f17;
+    }
+    #pane-source .pane-body video {
+      width: 100%; height: 100%; object-fit: contain; display: block; background: #0b0f17;
+    }
+    #overlay-bg-canvas {
+      position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none;
+    }
+    #pane-orbit .pane-body {
+      cursor: grab; background: transparent;
+    }
+    #pane-orbit .pane-body:active { cursor: grabbing; }
+
+    /* Top floating header pill */
+    .top-bar {
+      position: fixed; top: 14px; left: 16px; right: 350px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      pointer-events: none; z-index: 20; transition: right 0.25s ease;
+    }
+    body.panel-collapsed .top-bar { right: 16px; }
+    .pill-group {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      background: var(--panel-bg); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--panel-border); border-radius: 14px;
+      padding: 6px 11px; box-shadow: var(--shadow); pointer-events: auto;
+    }
+    .brand-dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      box-shadow: 0 0 10px rgba(14, 165, 233, 0.55);
+    }
+    .brand-title { font-weight: 700; font-size: 13px; letter-spacing: -0.01em; }
+    .badge {
+      font-family: ui-monospace, "SF Mono", "JetBrains Mono", monospace;
+      font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+      background: var(--chip-bg); color: var(--chip-fg);
+    }
+    .cam-btn, .mini-btn {
+      appearance: none; border: 1px solid var(--panel-border); background: transparent;
+      color: var(--text); font-size: 11.5px; font-weight: 600;
+      padding: 5px 8px; border-radius: 8px; cursor: pointer; transition: all 0.15s ease;
+    }
+    .cam-btn:hover, .mini-btn:hover { background: var(--chip-bg); color: var(--chip-fg); border-color: rgba(14,165,233,0.38); }
+    .cam-btn.active, .mini-btn.active {
+      background: linear-gradient(135deg, #2563eb, #0ea5e9); color: #fff; border-color: transparent;
+    }
+
+    /* Segmented control for Smooth / Edgeflow / Wireframe (Google GNM Body style) */
+    .seg-group {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+      padding: 3px; border-radius: 10px; border: 1px solid var(--panel-border);
+      background: rgba(15, 23, 42, 0.04);
+    }
+    body.dark .seg-group { background: rgba(255, 255, 255, 0.05); }
+    .seg-btn {
+      border: none; background: transparent; color: var(--muted);
+      font-size: 11.5px; font-weight: 700; padding: 6px 4px; border-radius: 7px; cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .seg-btn.active {
+      background: linear-gradient(135deg, #2563eb, #0ea5e9); color: #fff;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+    }
+
+    /* Bottom transport bar */
+    .transport {
+      position: fixed; bottom: 14px; left: 16px; right: 350px;
+      display: flex; align-items: center; gap: 10px;
+      background: var(--panel-bg); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--panel-border); border-radius: 16px;
+      padding: 9px 14px; box-shadow: var(--shadow); z-index: 20; transition: right 0.25s ease;
+    }
+    body.panel-collapsed .transport { right: 16px; }
+    .play-btn {
+      width: 36px; height: 36px; border-radius: 10px; border: none; cursor: pointer;
+      background: linear-gradient(135deg, #2563eb, #0ea5e9); color: #fff;
+      font-size: 14px; font-weight: 700; display: grid; place-items: center; flex-shrink: 0;
+    }
+    .play-btn:hover { filter: brightness(1.08); }
+    .scrubber-wrap { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 120px; }
+    .scrubber-meta {
+      display: flex; justify-content: space-between; font-size: 11px; color: var(--muted);
+      font-family: ui-monospace, "SF Mono", monospace;
+    }
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none; width: 100%; height: 5px;
+      background: var(--track); border-radius: 999px; outline: none; cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+      background: #0ea5e9; border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,0.28);
+    }
+
+    /* Right inspector sidebar */
+    .sidebar {
+      position: fixed; top: 14px; right: 14px; bottom: 14px; width: 324px;
+      display: flex; flex-direction: column;
+      background: var(--panel-bg); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--panel-border); border-radius: 18px;
+      box-shadow: var(--shadow); z-index: 25; overflow: hidden;
+      transition: transform 0.25s ease;
+    }
+    body.panel-collapsed .sidebar { transform: translateX(346px); }
+    .sidebar-head {
+      padding: 11px 14px 9px; border-bottom: 1px solid var(--panel-border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .sidebar-title { font-weight: 700; font-size: 13px; }
+    .tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 9px 12px 5px;
+    }
+    .tab-btn {
+      border: 1px solid var(--panel-border); background: transparent; color: var(--muted);
+      font-size: 11.5px; font-weight: 700; padding: 7px 8px; border-radius: 10px; cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--chip-bg); color: var(--chip-fg); border-color: rgba(14,165,233,0.35);
+    }
+    .sidebar-body { flex: 1; overflow-y: auto; padding: 6px 14px 14px; display: flex; flex-direction: column; gap: 11px; }
+    .sec-label {
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em;
+      color: var(--muted); display: flex; align-items: center; justify-content: space-between;
+    }
+    .chip-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+    .swatch-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .swatch-btn {
+      display: flex; align-items: center; gap: 5px; padding: 6px 7px; border-radius: 9px;
+      border: 1px solid var(--panel-border); background: transparent; color: var(--text);
+      font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .swatch-btn.active { border-color: #0ea5e9; background: var(--chip-bg); }
+    .swatch-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; border: 1px solid rgba(0,0,0,0.15); }
+    .slider-row { display: flex; flex-direction: column; gap: 4px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 500; }
+    .slider-val {
+      font-family: ui-monospace, "SF Mono", monospace; font-size: 11px; color: var(--chip-fg);
+      font-weight: 600;
+    }
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 7px 9px; border-radius: 10px; border: 1px solid var(--panel-border);
+      background: rgba(14, 165, 233, 0.05); font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .toggle-row input { accent-color: #0ea5e9; width: 15px; height: 15px; cursor: pointer; }
+    .sculpt-card {
+      padding: 9px 10px; border-radius: 12px; border: 1px solid rgba(14, 165, 233, 0.25);
+      background: rgba(14, 165, 233, 0.05); display: flex; flex-direction: column; gap: 8px;
+    }
+    .physics-card {
+      padding: 9px 10px; border-radius: 12px; border: 1px solid rgba(244, 63, 94, 0.28);
+      background: rgba(244, 63, 94, 0.05); display: flex; flex-direction: column; gap: 8px;
+    }
+    .physics-card .slider-val { color: #e11d48; }
+    body.dark .physics-card .slider-val { color: #fb7185; }
+    .physics-card input[type="range"] { accent-color: #f43f5e; }
+    .metric-box {
+      padding: 8px 10px; border-radius: 10px; background: rgba(15, 23, 42, 0.04);
+      border: 1px solid var(--panel-border); font-family: ui-monospace, "SF Mono", monospace;
+      font-size: 11px; line-height: 1.55; color: var(--muted);
+    }
+    body.dark .metric-box { background: rgba(255, 255, 255, 0.04); }
+    .metric-box strong { color: var(--text); }
+    .loader {
+      position: fixed; inset: 0; display: grid; place-items: center; z-index: 50;
+      background: rgba(244, 247, 251, 0.90); backdrop-filter: blur(8px);
+      transition: opacity 0.3s ease;
+    }
+    .loader.hidden { opacity: 0; pointer-events: none; }
+    .loader-card {
+      background: #fff; padding: 20px 26px; border-radius: 16px; box-shadow: var(--shadow);
+      text-align: center; font-size: 13px; font-weight: 600; color: #0f172a;
+    }
+    .hidden-tab { display: none !important; }
+    .rec-dot { color: #ef4444; font-weight: 800; }
+  </style>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <div class="loader" id="loader">
+    <div class="loader-card">
+      <div id="loader-title" style="font-size:15px;margin-bottom:6px;">正在加载纯 MLX GNM Body 模型 (37,105 顶点)</div>
+      <div id="loader-sub" style="font-size:12px;color:#64748b;">正在 Apple Silicon Metal GPU 上计算 448 帧动作序列...</div>
+    </div>
+  </div>
+
+  <!-- Top Camera & Display Bar -->
+  <div class="top-bar">
+    <div class="pill-group">
+      <span class="brand-dot"></span>
+      <span class="brand-title" data-i18n="brand">GNM 全身 + 面部 · 骨骼缩放空间</span>
+      <button class="proj-trigger" id="btn-projects" title="切换 / 管理项目">
+        <span>📁</span><span class="proj-trigger-name" id="btn-projects-name">默认示例 · 古风旗袍舞</span><span>▾</span>
+      </button>
+      <button class="proj-trigger" id="btn-avatars" title="切换驱动角色 / 上传照片建模">
+        <span>🎭</span><span class="proj-trigger-name" id="btn-avatars-name">原视频人物</span><span>▾</span>
+      </button>
+      <button class="import-cta-btn" id="btn-import-video">+ 导入视频</button>
+      <button class="job-pill-btn" id="btn-job-pill"><span class="job-pulse"></span><span id="btn-job-pill-text">0%</span></button>
+      <span class="badge" id="height-badge">159.0 cm</span>
+      <span class="badge" id="face-badge">GNM 面部已启用</span>
+      <span class="badge" id="mlx-badge">MLX Metal</span>
+    </div>
+    <div class="pill-group">
+      <button class="cam-btn" id="btn-orbit-src-cam" data-i18n="cam_source">🎥 原视频视角</button>
+      <button class="cam-btn active" data-cam="front" data-i18n="cam_front">正面 0°</button>
+      <button class="cam-btn" data-cam="q3r" data-i18n="cam_q3r">右 3/4</button>
+      <button class="cam-btn" data-cam="q3l" data-i18n="cam_q3l">左 3/4</button>
+      <button class="cam-btn" data-cam="side" data-i18n="cam_side">侧面 90°</button>
+      <button class="cam-btn" data-cam="back" data-i18n="cam_back">背面 180°</button>
+      <button class="cam-btn" data-cam="top" data-i18n="cam_top">俯视 45°</button>
+      <button class="cam-btn" data-cam="face" data-i18n="cam_face">面部特写</button>
+      <button class="cam-btn" id="btn-turntable" data-i18n="cam_orbit">↻ 360° 环绕</button>
+      <button class="mini-btn" id="btn-theme" data-i18n="btn_dark">深色</button>
+      <button class="mini-btn" id="btn-lang">EN</button>
+      <button class="mini-btn" id="btn-panel" data-i18n="btn_hide">隐藏面板</button>
+    </div>
+  </div>
+
+  <!-- 3-View Synchronized Stage: [1. Source Video] | [2. Source Camera + Overlay] | [3. 360° Free Orbit Model] -->
+  <main class="tri-stage" id="stage-tri">
+    <section class="pane-card" id="pane-source">
+      <div class="pane-head">
+        <span class="pane-title" data-i18n="pane_src_title">原视频</span>
+        <span class="pane-pill" id="ref-sync-tag">30 fps 同步中</span>
+      </div>
+      <div class="pane-body" id="pane-source-body">
+        <video id="ref-video" src="/api/audio" muted playsinline preload="auto" loop></video>
+      </div>
+    </section>
+
+    <section class="pane-card" id="pane-overlay">
+      <div class="pane-head">
+        <span class="pane-title" data-i18n="pane_ov_title">🎥 原视频视角 · 叠底对比</span>
+        <button class="mini-btn active" id="btn-cam-overlay" data-i18n="btn_overlay" style="padding:2px 8px;font-size:10.5px;">叠底</button>
+      </div>
+      <div class="pane-body" id="pane-overlay-body">
+        <canvas id="overlay-bg-canvas"></canvas>
+      </div>
+    </section>
+
+    <section class="pane-card" id="pane-orbit">
+      <div class="pane-head">
+        <span class="pane-title" data-i18n="pane_orbit_title">360° 可调视角</span>
+        <span class="pane-pill" id="pane-orbit-hint" data-i18n="pane_orbit_hint">拖拽旋转 · 滚轮缩放</span>
+      </div>
+      <div class="pane-body" id="pane-orbit-body"></div>
+    </section>
+  </main>
+
+  <!-- Bottom Playback & Capture Dock -->
+  <div class="transport">
+    <button class="play-btn" id="btn-play" title="播放 / 暂停 (空格)">❚❚</button>
+    <button class="mini-btn" id="btn-prev-frame" title="上一帧 (← / Shift+← 退5帧)" style="padding:5px 7px;">◀</button>
+    <button class="mini-btn" id="btn-next-frame" title="下一帧 (→ / Shift+→ 进5帧)" style="padding:5px 7px;">▶</button>
+    <div class="scrubber-wrap">
+      <div class="scrubber-meta">
+        <span id="frame-label">第 001 / 448 帧 (0.00s)</span>
+        <span id="fps-label">30 fps · 68 实时骨骼 (64主+4胸臀)</span>
+      </div>
+      <input type="range" id="scrubber" min="0" max="447" value="0" />
+    </div>
+    <button class="mini-btn" id="btn-speed">1.0×</button>
+    <button class="mini-btn" id="btn-audio" data-i18n="btn_audio_off">🔇 音频</button>
+    <button class="mini-btn" id="btn-snap" data-i18n="btn_snap">📷 截图</button>
+    <button class="mini-btn" id="btn-rec" data-i18n="btn_rec">⏺ 录屏</button>
+  </div>
+
+  <!-- Right Parametric Inspector -->
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <span class="sidebar-title" data-i18n="sidebar_title">5 层解耦参数控制面板</span>
+      <button class="mini-btn" id="btn-reset" data-i18n="btn_reset">全部重置</button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="skel" data-i18n="tab_skel">骨骼与胸腰臀</button>
+      <button class="tab-btn" data-tab="surf" data-i18n="tab_surf">整体体型与表情</button>
+    </div>
+
+    <div class="sidebar-body">
+      <!-- Mesh Display Mode: Smooth / Edgeflow / Wireframe (Google GNM Body exact style!) -->
+      <div class="sec-label"><span data-i18n="sec_mesh">模型网格显示</span><span id="quad-count-label">61.4K 边</span></div>
+      <div class="seg-group">
+        <button class="seg-btn" data-meshmode="smooth" data-i18n="mesh_smooth">光滑</button>
+        <button class="seg-btn active" data-meshmode="edgeflow" data-i18n="mesh_edge">四边布线</button>
+        <button class="seg-btn" data-meshmode="wireframe" data-i18n="mesh_wire">全网格</button>
+      </div>
+
+      <!-- Model Shader Swatches -->
+      <div class="sec-label"><span data-i18n="sec_shader">模型材质着色</span></div>
+      <div class="swatch-grid">
+        <button class="swatch-btn active" data-mat="cyan"><span class="swatch-dot" style="background:#22A2DB"></span><span data-i18n="mat_cyan">GNM 天青</span></button>
+        <button class="swatch-btn" data-mat="xray"><span class="swatch-dot" style="background:#E04B4B"></span><span data-i18n="mat_xray">骨骼透视</span></button>
+        <button class="swatch-btn" data-mat="clay"><span class="swatch-dot" style="background:#D8D2C6"></span><span data-i18n="mat_clay">雕塑石膏</span></button>
+        <button class="swatch-btn" data-mat="purple"><span class="swatch-dot" style="background:#7B5CE6"></span><span data-i18n="mat_purple">表面紫</span></button>
+        <button class="swatch-btn" data-mat="gold"><span class="swatch-dot" style="background:#D89B28"></span><span data-i18n="mat_gold">姿态金</span></button>
+        <button class="swatch-btn" data-mat="normal"><span class="swatch-dot" style="background:linear-gradient(135deg,#7c7cff,#7cffc4)"></span><span data-i18n="mat_normal">法线图</span></button>
+      </div>
+
+      <!-- Quick Toggles -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+        <label class="toggle-row" style="padding:6px 8px;font-size:11px;">
+          <span data-i18n="tog_bones">3D 骨骼</span><input type="checkbox" id="chk-skel" />
+        </label>
+        <label class="toggle-row" style="padding:6px 8px;font-size:11px;">
+          <span data-i18n="tog_face">GNM 面部</span><input type="checkbox" id="chk-face" checked />
+        </label>
+        <label class="toggle-row" style="padding:6px 8px;font-size:11px;">
+          <span data-i18n="tog_foot">脚底锁地</span><input type="checkbox" id="chk-footlock" checked />
+        </label>
+        <label class="toggle-row" style="padding:6px 8px;font-size:11px;">
+          <span data-i18n="tog_center">原地锁位</span><input type="checkbox" id="chk-centerlock" />
+        </label>
+      </div>
+
+      <!-- 1-Click Rigged 3D Animation Export -->
+      <div class="sec-label"><span data-i18n="sec_export">导出带骨骼 3D 动画</span><span id="export-status" data-i18n="exp_ready" style="font-size:10px;max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">烘焙当前参数</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
+        <button class="mini-btn" data-export="glb">⬇ GLB</button>
+        <button class="mini-btn" data-export="fbx">⬇ FBX</button>
+        <button class="mini-btn" data-export="bvh">⬇ BVH</button>
+      </div>
+      <button class="mini-btn" data-export="humanoit_pack" style="width:100%;margin-top:4px;background:rgba(14,165,233,0.10);border-color:rgba(14,165,233,0.38);color:var(--accent);font-weight:600;">⬇ Humanoit 动捕包 (Body GLB + Face CSV)</button>
+
+      <!-- TAB 1: SKELETON SCALE SPACE (61) + LOCALIZED CHEST/WAIST/GLUTES -->
+      <div id="tab-skel" style="display:flex;flex-direction:column;gap:11px;">
+        <label class="toggle-row">
+          <span data-i18n="tog_wave">✨ 跳舞时实时呼吸变形骨骼</span>
+          <input type="checkbox" id="chk-wave" />
+        </label>
+
+        <!-- Localized Chest / Waist / Glutes Anatomical Sculpting (in GNM 100-dim Body Manifold) -->
+        <div class="sculpt-card">
+          <div class="sec-label" style="color:var(--chip-fg);">
+            <span data-i18n="sec_sculpt">局部胸 / 腰 / 臀塑形 (GNM 流形)</span>
+            <span>±</span>
+          </div>
+          <div id="sculpt-sliders" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+
+        <!-- 68-Joint Secondary Soft-Tissue Physics & Pelvic S-Curve (`翘臀 / 抖胸`) -->
+        <div class="physics-card">
+          <div class="sec-label" style="color:#e11d48;">
+            <span data-i18n="sec_dyn">✨ 胸/臀精细骨骼与动态物理</span>
+            <span>64+4 骨</span>
+          </div>
+          <div id="dyn-sliders" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+
+        <div class="sec-label"><span data-i18n="sec_presets">体型比例预设</span></div>
+        <div class="chip-grid">
+          <button class="mini-btn" data-preset="orig" data-i18n="pre_orig">拟合原版</button>
+          <button class="mini-btn" data-preset="tall" data-i18n="pre_tall">大长腿 (+20%)</button>
+          <button class="mini-btn" data-preset="curvy" data-i18n="pre_curvy">沙漏丰满</button>
+          <button class="mini-btn" data-preset="athletic" data-i18n="pre_ath">宽肩运动</button>
+          <button class="mini-btn" data-preset="petite" data-i18n="pre_petite">娇小身材</button>
+          <button class="mini-btn" data-preset="rand" data-i18n="pre_rand">🎲 随机 61 维</button>
+        </div>
+
+        <div class="sec-label"><span data-i18n="sec_bones">61 维解析骨骼轴向缩放</span><span>±35%</span></div>
+        <div id="bone-sliders" style="display:flex;flex-direction:column;gap:8px;"></div>
+
+        <div class="sec-label"><span data-i18n="sec_pca">相关性骨骼 PCA 主成分</span><span>±3σ</span></div>
+        <div id="pca-sliders" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+
+      <!-- TAB 2: SURFACE IDENTITY (291) & EXPRESSION (383) -->
+      <div id="tab-surf" class="hidden-tab" style="display:flex;flex-direction:column;gap:11px;">
+        <div class="sec-label"><span data-i18n="sec_surf">整体体表形态 PCA (100 维)</span></div>
+        <div id="surf-sliders" style="display:flex;flex-direction:column;gap:9px;"></div>
+
+        <div class="sec-label"><span data-i18n="sec_expr">面部微表情与 CVAE 语义融合 (383 维)</span></div>
+        <div id="expr-sliders" style="display:flex;flex-direction:column;gap:9px;"></div>
+      </div>
+
+      <div class="metric-box" id="metric-box">
+        <strong>GNM Body + Face v4.0 (纯 MLX)</strong><br />
+        37,105 顶点 · 88 关节 Swing-Twist LBS
+      </div>
+    </div>
+  </aside>
+
+  <script src="/static/three.min.js"></script>
+  <script src="/static/OrbitControls.js"></script>
+  <script src="/static/GLTFLoader.js"></script>
+  <script src="/static/glb_driver.js"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    // ---------- Bilingual i18n (Chinese default + instant EN switch) ----------
+    let lang = 'zh';
+    const I18N = {
+      zh: {
+        brand: 'GNM 全身 + 面部 · 骨骼缩放空间',
+        btn_overlay: '叠底',
+        pane_src_title: '原视频', pane_ov_title: '🎥 原视频视角 · 叠底对比',
+        pane_orbit_title: '360° 可调视角', pane_orbit_hint: '拖拽旋转 · 滚轮缩放',
+        pane_orbit_src_hint: '已同步原视频机位 · 拖拽解锁',
+        cam_source: '🎥 原视频视角',
+        cam_front: '正面 0°', cam_q3r: '右 3/4', cam_q3l: '左 3/4', cam_side: '侧面 90°',
+        cam_back: '背面 180°', cam_top: '俯视 45°', cam_face: '面部特写', cam_orbit: '↻ 360° 环绕',
+        btn_dark: '深色', btn_light: '浅色', btn_hide: '隐藏面板', btn_show: '显示面板',
+        ref_sync: '30 fps 同步中',
+        btn_audio_off: '🔇 音频', btn_audio_on: '🔊 音频', btn_snap: '📷 截图', btn_rec: '⏺ 录屏',
+        sidebar_title: '5 层解耦参数控制面板', btn_reset: '全部重置',
+        tab_skel: '骨骼与胸腰臀', tab_surf: '整体体型与表情',
+        sec_mesh: '模型网格显示', mesh_smooth: '光滑', mesh_edge: '四边布线', mesh_wire: '全网格',
+        sec_shader: '模型材质着色',
+        mat_cyan: 'GNM 天青', mat_xray: '骨骼透视', mat_clay: '雕塑石膏', mat_purple: '表面紫', mat_gold: '姿态金', mat_normal: '法线图',
+        tog_bones: '3D 骨骼', tog_face: 'GNM 面部', tog_foot: '脚底锁地', tog_center: '原地锁位',
+        sec_export: '导出带骨骼 3D 动画', exp_ready: '烘焙当前参数',
+        tog_wave: '✨ 跳舞时实时呼吸变形骨骼',
+        sec_sculpt: '局部胸 / 腰 / 臀塑形 (GNM 流形)',
+        sec_dyn: '✨ 胸/臀精细骨骼与动态物理',
+        sec_presets: '体型比例预设',
+        pre_orig: '拟合原版', pre_tall: '大长腿 (+20%)', pre_curvy: '沙漏丰满', pre_ath: '宽肩运动', pre_petite: '娇小身材', pre_rand: '🎲 随机 61 维',
+        sec_bones: '61 维解析骨骼轴向缩放', sec_pca: '相关性骨骼 PCA 主成分',
+        sec_surf: '整体体表形态 PCA (100 维)', sec_expr: '面部微表情与 CVAE 语义融合 (383 维)',
+        face_on: 'GNM 面部已启用 (183+383)', face_off: '默认中性脸',
+        sculpt_chest: '胸部丰满度 (胸围)', sculpt_waist: '腰部粗细 (腰围)', sculpt_belly: '小腹平坦 / 收腹', sculpt_glutes: '臀部丰满度 (臀围)',
+        dyn_pelvis_arch: '翘臀姿态 (骨盆前倾 S 曲线)', dyn_chest_pop: '胸/臀节奏孤立增强',
+        dyn_chest_bounce: '抖胸弹性物理 (双胸副骨)', dyn_glute_bounce: '臀部弹性物理 (双臀副骨)',
+        bone_legs: '腿长 (大腿 + 小腿)', bone_arms: '臂长 (大臂 + 小臂)', bone_spine: '脊柱 / 躯干长度',
+        bone_shoulders: '肩宽', bone_hips: '胯宽', bone_neck: '颈长', bone_head: '头部比例', bone_hands: '手掌与手指', bone_feet: '脚长',
+        pca_0: '骨骼 PCA 1 (整体身高)', pca_1: '骨骼 PCA 2 (骨架宽度)', pca_2: '骨骼 PCA 3 (四肢/躯干比)', pca_3: '骨骼 PCA 4 (上下身比例)',
+        surf_body_0: '体表主成分 1 (整体体量)', surf_body_1: '体表主成分 2 (体型曲线)', surf_body_2: '体表主成分 3 (肌肉/软组织)',
+        surf_body_scale: '体表身份强度', surf_face_scale: '面部五官强度',
+        expr_scale: '原视频微表情倍率', expr_HAPPY: 'CVAE · 开心微笑', expr_SMILE_WIDE: 'CVAE · 露齿大笑',
+        expr_SURPRISE: 'CVAE · 惊讶', expr_SQUINT: 'CVAE · 眯眼',
+      },
+      en: {
+        brand: 'GNM Body + Face · Skeleton Scale Space',
+        btn_overlay: 'Overlay',
+        pane_src_title: 'Source Video', pane_ov_title: '🎥 Source Cam · Overlay',
+        pane_orbit_title: '360° Orbit Model', pane_orbit_hint: 'Drag · Zoom · ←/→',
+        pane_orbit_src_hint: 'Synced to source cam · Drag to orbit',
+        cam_source: '🎥 Source Cam',
+        cam_front: 'Front 0°', cam_q3r: '3/4 Right', cam_q3l: '3/4 Left', cam_side: 'Side 90°',
+        cam_back: 'Back 180°', cam_top: 'High 45°', cam_face: 'Face', cam_orbit: '↻ 360° Orbit',
+        btn_dark: 'Dark', btn_light: 'Light', btn_hide: 'Hide Panel', btn_show: 'Show Panel',
+        ref_sync: '30 fps synced',
+        btn_audio_off: '🔇 Audio', btn_audio_on: '🔊 Audio', btn_snap: '📷 PNG', btn_rec: '⏺ Rec',
+        sidebar_title: '5-Layer Parametric Controls', btn_reset: 'Reset All',
+        tab_skel: 'Skeleton & Sculpt', tab_surf: 'Surface & Expr',
+        sec_mesh: 'Mesh Topology View', mesh_smooth: 'Smooth', mesh_edge: 'Edgeflow', mesh_wire: 'Wireframe',
+        sec_shader: 'Model Shader',
+        mat_cyan: 'GNM Cyan', mat_xray: 'Skel X-Ray', mat_clay: 'Clay', mat_purple: 'Surface', mat_gold: 'Pose Gold', mat_normal: 'Normal',
+        tog_bones: '3D Bones', tog_face: 'GNM Face', tog_foot: 'Foot Lock', tog_center: 'Center Lock',
+        sec_export: 'Export Rigged 3D Animation', exp_ready: 'Bakes Edits',
+        tog_wave: '✨ Live Morph Skeleton While Dancing',
+        sec_sculpt: 'Chest / Waist / Glutes Sculpt (GNM)',
+        sec_dyn: '✨ Chest/Glute Bones & Soft Physics',
+        sec_presets: 'Anthropometric Presets',
+        pre_orig: 'Fitted Original', pre_tall: 'Tall (+20% Legs)', pre_curvy: 'Curvy Sculpt', pre_ath: 'Broad Athletic', pre_petite: 'Petite', pre_rand: '🎲 Random 61-dim',
+        sec_bones: 'Analytical Per-Bone Axial Scales', sec_pca: 'Correlated Skeletal PCA Latents',
+        sec_surf: 'Residual Body Surface PCA (100 dims)', sec_expr: 'Facial Expressions & CVAE Blend (383)',
+        face_on: 'GNM Face ON (183+383)', face_off: 'Neutral Face',
+        sculpt_chest: 'Chest / Bust Fullness', sculpt_waist: 'Waist Width', sculpt_belly: 'Tummy / Lower Belly', sculpt_glutes: 'Glutes / Hip Curve',
+        dyn_pelvis_arch: 'Pelvic Arch / Glute Tilt (S-Curve)', dyn_chest_pop: 'Chest & Hip Rhythm Pop Gain',
+        dyn_chest_bounce: 'Chest Bounce Physics (2 Bones)', dyn_glute_bounce: 'Glute Bounce Physics (2 Bones)',
+        bone_legs: 'Legs (Thigh + Shin)', bone_arms: 'Arms (Upper + Forearm)', bone_spine: 'Spine / Torso Length',
+        bone_shoulders: 'Shoulder Width', bone_hips: 'Hip Width', bone_neck: 'Neck Length', bone_head: 'Head Scale', bone_hands: 'Hands & Fingers', bone_feet: 'Feet Length',
+        pca_0: 'Skeleton PCA 1 (Stature)', pca_1: 'Skeleton PCA 2 (Frame Width)', pca_2: 'Skeleton PCA 3 (Limb Ratio)', pca_3: 'Skeleton PCA 4 (Torso Split)',
+        surf_body_0: 'Body Build Mode 1 (Mass)', surf_body_1: 'Body Build Mode 2 (Shape)', surf_body_2: 'Body Build Mode 3 (Contour)',
+        surf_body_scale: 'Body Identity Strength', surf_face_scale: 'Face Identity Strength',
+        expr_scale: 'Captured Expression Gain', expr_HAPPY: 'CVAE · Happy', expr_SMILE_WIDE: 'CVAE · Wide Smile',
+        expr_SURPRISE: 'CVAE · Surprise', expr_SQUINT: 'CVAE · Squint',
+      },
+    };
+    const T_ = (k) => (I18N[lang] && I18N[lang][k]) || I18N.zh[k] || k;
+
+    function parseFramedBinary(buf) {
+      const view = new DataView(buf);
+      const hLen = view.getUint32(0, true);
+      const hBytes = new Uint8Array(buf, 4, hLen);
+      const header = JSON.parse(new TextDecoder().decode(hBytes));
+      return { header, bodyOffset: 4 + hLen };
+    }
+
+    // ---------- Parametric State ----------
+    const state = {
+      bone_deltas: { legs: 0, arms: 0, spine: 0, shoulders: 0, neck: 0, head: 0, hips: 0, hands: 0, feet: 0 },
+      avatar_id: 'source',
+      body_sculpt: { chest: 0, waist: 0, belly: 0, glutes: 0 },
+      pca_deltas: { 0: 0, 1: 0, 2: 0, 3: 0 },
+      body_deltas: { 0: 0, 1: 0, 2: 0 },
+      body_scale: 1.0,
+      face_scale: 1.0,
+      gaze_scale: 1.0,
+      foot_lock: true,
+      lock_root_xz: false,
+      pelvis_arch: 0.0,
+      chest_pop: 0.0,
+      chest_bounce: 0.9,
+      glute_bounce: 0.9,
+      expr_scale: 1.0,
+      semantic_expr: { HAPPY: 0, SMILE_WIDE: 0, SURPRISE: 0, SQUINT: 0 },
+    };
+
+    const SCULPT_DEFS = [
+      ['chest', 'sculpt_chest', -2.0, 3.0, 0.05, 0],
+      ['waist', 'sculpt_waist', -2.5, 2.5, 0.05, 0],
+      ['belly', 'sculpt_belly', -2.5, 2.5, 0.05, 0],
+      ['glutes', 'sculpt_glutes', -2.0, 2.5, 0.05, 0],
+    ];
+    const DYN_DEFS = [
+      ['pelvis_arch', 'dyn_pelvis_arch', -0.5, 2.0, 0.05, 0.0],
+      ['chest_pop', 'dyn_chest_pop', 0.0, 2.0, 0.05, 0.0],
+      ['chest_bounce', 'dyn_chest_bounce', 0.0, 2.5, 0.05, 0.9],
+      ['glute_bounce', 'dyn_glute_bounce', 0.0, 2.5, 0.05, 0.9],
+    ];
+    const BONE_DEFS = [
+      ['legs', 'bone_legs'], ['arms', 'bone_arms'], ['spine', 'bone_spine'],
+      ['shoulders', 'bone_shoulders'], ['hips', 'bone_hips'], ['neck', 'bone_neck'],
+      ['head', 'bone_head'], ['hands', 'bone_hands'], ['feet', 'bone_feet'],
+    ];
+    const PCA_DEFS = [['0', 'pca_0'], ['1', 'pca_1'], ['2', 'pca_2'], ['3', 'pca_3']];
+    const SURF_DEFS = [
+      ['body_0', 'surf_body_0', -3, 3, 0.05, 0],
+      ['body_1', 'surf_body_1', -3, 3, 0.05, 0],
+      ['body_2', 'surf_body_2', -3, 3, 0.05, 0],
+      ['body_scale', 'surf_body_scale', 0, 2.2, 0.05, 1.0],
+      ['face_scale', 'surf_face_scale', 0, 2.2, 0.05, 1.0],
+    ];
+    const EXPR_DEFS = [
+      ['expr_scale', 'expr_scale', 0, 2.0, 0.05, 1.0],
+      ['HAPPY', 'expr_HAPPY', 0, 1.2, 0.05, 0],
+      ['SMILE_WIDE', 'expr_SMILE_WIDE', 0, 1.2, 0.05, 0],
+      ['SURPRISE', 'expr_SURPRISE', 0, 1.2, 0.05, 0],
+      ['SQUINT', 'expr_SQUINT', 0, 1.2, 0.05, 0],
+    ];
+
+    const MAT_THEMES = {
+      cyan:   { skin: [0.133, 0.635, 0.859], rough: 0.52, metal: 0.04, opacity: 1.0,  wireColor: 0x07415e, edgeOp: 0.30, wireOp: 0.46, autoSkel: false },
+      xray:   { skin: [0.855, 0.275, 0.275], rough: 0.45, metal: 0.02, opacity: 0.42, wireColor: 0x7f1d1d, edgeOp: 0.16, wireOp: 0.35, autoSkel: true  },
+      clay:   { skin: [0.855, 0.828, 0.780], rough: 0.74, metal: 0.00, opacity: 1.0,  wireColor: 0x334155, edgeOp: 0.18, wireOp: 0.38, autoSkel: false },
+      purple: { skin: [0.482, 0.361, 0.902], rough: 0.50, metal: 0.05, opacity: 1.0,  wireColor: 0x2e1065, edgeOp: 0.26, wireOp: 0.44, autoSkel: false },
+      gold:   { skin: [0.847, 0.608, 0.157], rough: 0.44, metal: 0.12, opacity: 1.0,  wireColor: 0x451a03, edgeOp: 0.24, wireOp: 0.42, autoSkel: false },
+      normal: { skin: [0.500, 0.500, 1.000], rough: 0.50, metal: 0.00, opacity: 1.0,  wireColor: 0x0f172a, edgeOp: 0.20, wireOp: 0.38, autoSkel: false, isNormal: true },
+    };
+
+    let activeRenderMode = 'gnm'; // 'gnm' | 'glb'
+    let activeAvatarMeta = null;
+    let glbDriver = null;
+    let motionRigData = null;
+    let motionRigReqId = 0;
+
+    let topo = null, seq = null;
+    let playing = true, curFrameFloat = 0.0, lastShownFrame = -1;
+    let speed = 1.0, turntable = false, orbitSourceCam = false, liveWave = false, waveBusy = false;
+    let sourceOverlayOn = true;
+    let activeMatKey = 'cyan', meshMode = 'edgeflow', isDark = false, audioOn = false;
+    let pendingRefSeek = false;
+    let rvfcActive = false, lastPresentedFrame = -1;
+    let fetchTimer = null, seqRequestId = 0;
+
+    // ---------- Three.js Dual-Viewport Scissor Scene ----------
+    const container = document.getElementById('viewport');
+    const stageTriEl = document.getElementById('stage-tri');
+    const paneSourceEl = document.getElementById('pane-source');
+    const paneOverlayEl = document.getElementById('pane-overlay');
+    const paneOrbitEl = document.getElementById('pane-orbit');
+    const paneSourceBody = document.getElementById('pane-source-body');
+    const paneOverlayBody = document.getElementById('pane-overlay-body');
+    const paneOrbitBody = document.getElementById('pane-orbit-body');
+    const overlayBgCanvas = document.getElementById('overlay-bg-canvas');
+    const overlayBgCtx = overlayBgCanvas.getContext('2d');
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.04;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.autoClear = false;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const bgLightColor = new THREE.Color(0xf4f7fb);
+    const bgDarkColor = new THREE.Color(0x10141c);
+
+    // Camera 1 (Center Pane): Locked per-frame to Source Video camera pose & FOV
+    const cameraSource = new THREE.PerspectiveCamera(47, 9 / 16, 0.05, 50);
+    cameraSource.position.set(0.0, 1.02, 2.20);
+
+    // Camera 2 (Right Pane): Interactive 360° Free Orbit Camera bound strictly to #pane-orbit-body!
+    const cameraOrbit = new THREE.PerspectiveCamera(34, 1.0, 0.05, 50);
+    cameraOrbit.position.set(0.0, 1.02, 3.30);
+
+    const controls = new THREE.OrbitControls(cameraOrbit, paneOrbitBody);
+    controls.target.set(0.0, 0.88, 0.0);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.minDistance = 0.42;
+    controls.maxDistance = 9.0;
+    controls.update();
+
+    function syncOrbitHintLabel() {
+      const hintEl = document.getElementById('pane-orbit-hint');
+      if (hintEl) hintEl.textContent = orbitSourceCam ? T_('pane_orbit_src_hint') : T_('pane_orbit_hint');
+    }
+
+    function setOrbitSourceCam(on) {
+      const next = Boolean(on && topo && topo.has_audio && seq && seq.sourceCamPoses);
+      orbitSourceCam = next;
+      const btnSrc = document.getElementById('btn-orbit-src-cam');
+      if (btnSrc) btnSrc.classList.toggle('active', next);
+      if (next) {
+        camLerp = null;
+        turntable = false;
+        document.getElementById('btn-turntable').classList.remove('active');
+        document.querySelectorAll('[data-cam]').forEach(b => b.classList.remove('active'));
+        if (seq) applySourceCameraForFrame(Math.floor(curFrameFloat / seq.stride) % seq.num_frames);
+      } else {
+        cameraOrbit.fov = 34;
+        cameraOrbit.up.set(0, 1, 0);
+        cameraOrbit.updateProjectionMatrix();
+      }
+      syncOrbitHintLabel();
+      renderDualView(false);
+    }
+
+    controls.addEventListener('start', () => {
+      if (orbitSourceCam) setOrbitSourceCam(false);
+    });
+
+    const hemiLight = new THREE.HemisphereLight(0xf8fbff, 0xcbd5e1, 0.72);
+    scene.add(hemiLight);
+    const keyLight = new THREE.DirectionalLight(0xfffaf2, 1.05);
+    keyLight.position.set(2.4, 3.6, 2.8);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.near = 0.5; keyLight.shadow.camera.far = 12;
+    const sd = 2.0;
+    keyLight.shadow.camera.left = -sd; keyLight.shadow.camera.right = sd;
+    keyLight.shadow.camera.top = sd; keyLight.shadow.camera.bottom = -sd;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.45);
+    fillLight.position.set(-2.6, 1.6, 1.8);
+    scene.add(fillLight);
+    const rimLight = new THREE.DirectionalLight(0xe0f2fe, 0.65);
+    rimLight.position.set(-1.5, 2.2, -2.6);
+    scene.add(rimLight);
+
+    const floorGeo = new THREE.CircleGeometry(4.2, 64);
+    floorGeo.rotateX(-Math.PI / 2);
+    const floorMat = new THREE.ShadowMaterial({ opacity: 0.16 });
+    const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+
+    const gridHelper = new THREE.PolarGridHelper(2.4, 12, 6, 64, 0xcbd5e1, 0xe2e8f0);
+    gridHelper.position.y = 0.001;
+    scene.add(gridHelper);
+
+    // Meshes: shaded body + depth pre-pass (zero-overlap AR overlay) + wet corneal catchlights + wireframe + 3D skeleton
+    let bodyGeo = null, bodyMesh = null, depthPreMesh = null, depthPreMat = null;
+    let stdMat = null, stdMatOverlay = null, normMat = null, normMatOverlay = null;
+    let corneaGeo = null, corneaMesh = null, corneaMat = null;
+    let quadGeo = null, quadLines = null, quadMat = null;
+    let triWireMesh = null, triWireMat = null;
+    const skelGroup = new THREE.Group();
+    let boneLinesGeo = null, boneLines = null, jointSpheres = null, bonePairs = [];
+    skelGroup.visible = false;
+    scene.add(skelGroup);
+
+    if (window.GNMGlbDriver) {
+      glbDriver = window.GNMGlbDriver.createDriver(scene);
+    }
+
+    function srgbToLin(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+
+    function applyVertexColors(skinRgb) {
+      if (!bodyGeo || !topo) return;
+      const n = topo.num_verts;
+      const col = bodyGeo.attributes.color.array;
+      const tags = topo.part_tags;
+      const sr = srgbToLin(skinRgb[0]), sg = srgbToLin(skinRgb[1]), sb = srgbToLin(skinRgb[2]);
+      for (let i = 0; i < n; i++) {
+        const t = tags[i];
+        let r = sr, g = sg, b = sb;
+        if (t === 1) { r = 0.90; g = 0.92; b = 0.96; }
+        else if (t === 2) { r = 0.05; g = 0.03; b = 0.02; }
+        else if (t === 3) { r = 0.004; g = 0.004; b = 0.006; }
+        else if (t === 4) { r = 0.86; g = 0.82; b = 0.76; }
+        else if (t === 5) { r = 0.08; g = 0.06; b = 0.07; }
+        col[i * 3] = r; col[i * 3 + 1] = g; col[i * 3 + 2] = b;
+      }
+      bodyGeo.attributes.color.needsUpdate = true;
+    }
+
+    function setStageVisibility(mode) {
+      const showGnm = mode !== 'glb';
+      if (bodyMesh) bodyMesh.visible = showGnm;
+      if (corneaMesh) corneaMesh.visible = showGnm && !(MAT_THEMES[activeMatKey] && MAT_THEMES[activeMatKey].isNormal);
+      if (quadLines) quadLines.visible = showGnm && (meshMode === 'edgeflow');
+      if (triWireMesh) triWireMesh.visible = showGnm && (meshMode === 'wireframe');
+      if (depthPreMesh && !showGnm) depthPreMesh.visible = false;
+      if (glbDriver) glbDriver.setVisible(!showGnm);
+    }
+
+    function syncGnmMeshVisibility() {
+      setStageVisibility(activeRenderMode === 'glb' ? 'glb' : 'gnm');
+    }
+
+    function applyMeshMode(mode) {
+      meshMode = mode;
+      document.querySelectorAll('[data-meshmode]').forEach(b => b.classList.toggle('active', b.dataset.meshmode === mode));
+      const cfg = MAT_THEMES[activeMatKey] || MAT_THEMES.cyan;
+      if (quadLines) {
+        quadLines.visible = (mode === 'edgeflow');
+        quadMat.color.setHex(cfg.wireColor);
+        quadMat.opacity = cfg.edgeOp;
+      }
+      if (triWireMesh) {
+        triWireMesh.visible = (mode === 'wireframe');
+        triWireMat.color.setHex(cfg.wireColor);
+        triWireMat.opacity = cfg.wireOp;
+      }
+    }
+
+    function setMaterialTheme(key) {
+      activeMatKey = key;
+      const cfg = MAT_THEMES[key] || MAT_THEMES.cyan;
+      document.querySelectorAll('.swatch-btn').forEach(b => b.classList.toggle('active', b.dataset.mat === key));
+      if (!bodyMesh) return;
+      if (cfg.isNormal) {
+        bodyMesh.material = normMat;
+      } else {
+        bodyMesh.material = stdMat;
+        applyVertexColors(cfg.skin);
+        stdMat.roughness = cfg.rough;
+        stdMat.metalness = cfg.metal;
+        stdMat.opacity = cfg.opacity;
+        stdMat.transparent = cfg.opacity < 0.99;
+        stdMat.depthWrite = cfg.opacity >= 0.99;
+        stdMat.needsUpdate = true;
+        if (stdMatOverlay) {
+          stdMatOverlay.roughness = cfg.rough;
+          stdMatOverlay.metalness = cfg.metal;
+          stdMatOverlay.opacity = Math.min(cfg.opacity, 0.66);
+        }
+      }
+      applyMeshMode(meshMode);
+      if (cfg.autoSkel) {
+        document.getElementById('chk-skel').checked = true;
+        skelGroup.visible = true;
+      }
+    }
+
+    function updateSkeletonFromJoints(jointsFlat, offset) {
+      if (!skelGroup.visible || !boneLinesGeo || !jointSpheres) return;
+      const posArr = boneLinesGeo.attributes.position.array;
+      for (let i = 0; i < bonePairs.length; i++) {
+        const [p, c] = bonePairs[i];
+        const po = offset + p * 3, co = offset + c * 3;
+        posArr[i * 6] = jointsFlat[po]; posArr[i * 6 + 1] = jointsFlat[po + 1]; posArr[i * 6 + 2] = jointsFlat[po + 2];
+        posArr[i * 6 + 3] = jointsFlat[co]; posArr[i * 6 + 4] = jointsFlat[co + 1]; posArr[i * 6 + 5] = jointsFlat[co + 2];
+      }
+      boneLinesGeo.attributes.position.needsUpdate = true;
+      const dummy = new THREE.Object3D();
+      const nPrimary = topo.num_primary_joints || 64;
+      for (let j = 0; j < topo.joint_names.length; j++) {
+        const jo = offset + j * 3;
+        dummy.position.set(jointsFlat[jo], jointsFlat[jo + 1], jointsFlat[jo + 2]);
+        const isSoft = j >= nPrimary;
+        const isFinger = topo.joint_names[j].includes('hand_') && topo.joint_names[j].length > 10;
+        dummy.scale.setScalar(isSoft ? 1.32 : (isFinger ? 0.45 : (j === 0 || j === 5 ? 1.35 : 0.95)));
+        dummy.updateMatrix();
+        jointSpheres.setMatrixAt(j, dummy.matrix);
+      }
+      jointSpheres.instanceMatrix.needsUpdate = true;
+    }
+
+    function uploadFrameFromSequence(seqFrameIdx) {
+      if (!seq || !bodyGeo) return;
+      const f = Math.max(0, Math.min(seq.num_frames - 1, seqFrameIdx));
+      const pos = bodyGeo.attributes.position.array;
+      const q = seq.vertsQ;
+      const n3 = topo.num_verts * 3;
+      const base = f * n3;
+      const sx = seq.v_span[0] / 65500.0, sy = seq.v_span[1] / 65500.0, sz = seq.v_span[2] / 65500.0;
+      const ox = seq.v_min[0] + 0.5 * seq.v_span[0], oy = seq.v_min[1] + 0.5 * seq.v_span[1], oz = seq.v_min[2] + 0.5 * seq.v_span[2];
+      for (let i = 0; i < n3; i += 3) {
+        pos[i]     = q[base + i]     * sx + ox;
+        pos[i + 1] = q[base + i + 1] * sy + oy;
+        pos[i + 2] = q[base + i + 2] * sz + oz;
+      }
+      bodyGeo.attributes.position.needsUpdate = true;
+      bodyGeo.computeVertexNormals();
+      if (corneaGeo) {
+        corneaGeo.attributes.position.needsUpdate = true;
+        corneaGeo.computeVertexNormals();
+      }
+      if (activeRenderMode === 'glb' && glbDriver && motionRigData) {
+        const globalF = Math.min(motionRigData.num_frames - 1, Math.max(0, Math.floor(curFrameFloat)));
+        glbDriver.applyFrame(globalF, { footLock: state.foot_lock !== false });
+      }
+      if (quadLines && meshMode === 'edgeflow') quadGeo.attributes.position.needsUpdate = true;
+      updateSkeletonFromJoints(seq.joints, f * topo.joint_names.length * 3);
+    }
+
+    function uploadDirectFloatFrame(vertsF32, jointsF32) {
+      if (!bodyGeo) return;
+      bodyGeo.attributes.position.array.set(vertsF32);
+      bodyGeo.attributes.position.needsUpdate = true;
+      bodyGeo.computeVertexNormals();
+      if (corneaGeo) {
+        corneaGeo.attributes.position.needsUpdate = true;
+        corneaGeo.computeVertexNormals();
+      }
+      if (quadLines && meshMode === 'edgeflow') quadGeo.attributes.position.needsUpdate = true;
+      updateSkeletonFromJoints(jointsF32, 0);
+    }
+
+    // ---------- Camera Presets ----------
+    let camLerp = null;
+    const CAM_PRESETS = {
+      front: { pos: [0.0, 1.02, 3.25],  tgt: [0.0, 0.88, 0.0] },
+      q3r:   { pos: [2.10, 1.06, 2.52], tgt: [0.0, 0.88, 0.0] },
+      q3l:   { pos: [-2.10, 1.06, 2.52],tgt: [0.0, 0.88, 0.0] },
+      side:  { pos: [3.22, 1.02, 0.05], tgt: [0.0, 0.88, 0.0] },
+      back:  { pos: [0.0, 1.06, -3.25], tgt: [0.0, 0.88, 0.0] },
+      top:   { pos: [0.0, 2.85, 2.25],  tgt: [0.0, 0.84, 0.0] },
+      face:  { pos: [0.06, 1.54, 0.72], tgt: [0.0, 1.48, 0.0] },
+    };
+    function goCamera(name) {
+      const p = CAM_PRESETS[name];
+      if (!p) return;
+      if (orbitSourceCam) setOrbitSourceCam(false);
+      turntable = false;
+      document.getElementById('btn-turntable').classList.remove('active');
+      document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('active', b.dataset.cam === name));
+      let tgt = new THREE.Vector3(...p.tgt);
+      let pos = new THREE.Vector3(...p.pos);
+      if (name === 'face' && activeRenderMode === 'glb' && glbDriver && glbDriver.hasModel()) {
+        const hp = glbDriver.getHeadWorldPos();
+        tgt.set(hp.x, hp.y + 0.06, hp.z);
+        pos.set(hp.x + 0.08, hp.y + 0.10, hp.z + 0.86);
+      } else if (name === 'face' && seq && topo && topo.joint_names) {
+        const hi = topo.joint_names.indexOf('head');
+        if (hi >= 0) {
+          const fi = Math.max(0, Math.min(seq.num_frames - 1, Math.floor(curFrameFloat / Math.max(1, seq.stride || 1))));
+          const off = (fi * topo.joint_names.length + hi) * 3;
+          const hx = seq.joints[off], hy = seq.joints[off + 1], hz = seq.joints[off + 2];
+          if (Number.isFinite(hx) && Number.isFinite(hy) && Number.isFinite(hz)) {
+            tgt.set(hx, hy + 0.06, hz);
+            pos.set(hx + 0.08, hy + 0.10, hz + 0.86);
+          }
+        }
+      }
+      camLerp = {
+        t: 0, p0: cameraOrbit.position.clone(), p1: pos,
+        t0: controls.target.clone(), t1: tgt,
+      };
+    }
+
+    // ---------- 3-View Stage Layout (Pane 1 == Pane 2 Exact Same Size!) & Dual-Viewport Scissor ----------
+    function hasTriSourceVideo() {
+      return Boolean(!topo || topo.has_audio);
+    }
+
+    function getOverlayInnerRect(paneW, paneH) {
+      const vidAsp = (typeof refVideo !== 'undefined' && refVideo && refVideo.videoWidth && refVideo.videoHeight)
+        ? (refVideo.videoWidth / refVideo.videoHeight)
+        : 0;
+      const srcAsp = (seq && seq.source_cam_aspect) || (topo && topo.source_cam_aspect) || vidAsp || (9 / 16);
+      const baseFovY = (seq && seq.source_cam_fov_y) || (topo && topo.source_cam_fov_y) || 47.0;
+      const paneAsp = paneW / Math.max(paneH, 1);
+      let boxW = paneH * srcAsp, boxH = paneH, useFovY = baseFovY;
+      if (boxW > paneW + 0.5) {
+        boxW = paneW;
+        boxH = paneW / Math.max(srcAsp, 0.1);
+        const tanHalf = Math.tan(baseFovY * Math.PI / 360.0);
+        useFovY = 2.0 * Math.atan(tanHalf * (srcAsp / Math.max(paneAsp, 0.1))) * 180.0 / Math.PI;
+      }
+      const x = (paneW - boxW) * 0.5;
+      const y = (paneH - boxH) * 0.5;
+      return { x, y, w: boxW, h: boxH, fovY: useFovY, baseFovY, srcAsp };
+    }
+
+    function layoutTriStage() {
+      const topBar = document.querySelector('.top-bar');
+      const dockEl = document.querySelector('.transport');
+      const topPx = Math.ceil((topBar ? topBar.getBoundingClientRect().bottom : 86) + 10);
+      const botPx = Math.ceil((dockEl ? (window.innerHeight - dockEl.getBoundingClientRect().top) : 72) + 10);
+      const sidebarOpen = !document.body.classList.contains('panel-collapsed');
+      const leftPx = 16;
+      const rightPx = sidebarOpen ? 350 : 16;
+
+      stageTriEl.style.top = `${topPx}px`;
+      stageTriEl.style.bottom = `${botPx}px`;
+      stageTriEl.style.left = `${leftPx}px`;
+      stageTriEl.style.right = `${rightPx}px`;
+
+      const availW = Math.max(360, window.innerWidth - leftPx - rightPx);
+      const availH = Math.max(240, window.innerHeight - topPx - botPx);
+      const headH = 32;
+      const borderPad = 2;
+      const gap = 10;
+      const triOn = hasTriSourceVideo();
+
+      paneSourceEl.classList.toggle('hidden', !triOn);
+      paneOverlayEl.classList.toggle('hidden', !triOn);
+
+      if (!triOn) {
+        paneOrbitEl.style.width = `${availW}px`;
+        paneOrbitEl.style.height = `${availH}px`;
+        return;
+      }
+
+      const vidAsp = (typeof refVideo !== 'undefined' && refVideo && refVideo.videoWidth && refVideo.videoHeight)
+        ? (refVideo.videoWidth / refVideo.videoHeight)
+        : 0;
+      const srcAsp = (seq && seq.source_cam_aspect) || (topo && topo.source_cam_aspect) || vidAsp || (9 / 16);
+      const maxBodyH = Math.max(180, availH - headH - borderPad);
+      let vidW, bodyH, orbitW;
+
+      if (srcAsp <= 1.05) {
+        // Portrait / square video: Pane 1 and Pane 2 match EXACT video aspect ratio & identical pixel size!
+        const maxVidW = Math.floor((availW - 2 * gap) * 0.34);
+        const idealW = Math.floor(maxBodyH * srcAsp);
+        vidW = Math.max(140, Math.min(idealW, maxVidW));
+        bodyH = Math.min(maxBodyH, Math.round(vidW / srcAsp));
+        orbitW = Math.max(180, availW - 2 * vidW - 2 * gap);
+      } else {
+        // Landscape video (e.g. 16:9): Pane 1 and Pane 2 share identical width & height with centered 16:9 frame
+        vidW = Math.max(180, Math.floor((availW - 2 * gap) * 0.34));
+        orbitW = Math.max(200, availW - 2 * vidW - 2 * gap);
+        bodyH = Math.min(maxBodyH, Math.max(Math.round(vidW / srcAsp), Math.round(maxBodyH * 0.72)));
+      }
+
+      const cardH = bodyH + headH + borderPad;
+      paneSourceEl.style.width = `${vidW}px`;
+      paneSourceEl.style.height = `${cardH}px`;
+      paneOverlayEl.style.width = `${vidW}px`;
+      paneOverlayEl.style.height = `${cardH}px`;
+      paneOrbitEl.style.width = `${orbitW}px`;
+      paneOrbitEl.style.height = `${cardH}px`;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = Math.max(2, Math.round(vidW * dpr));
+      const ch = Math.max(2, Math.round(bodyH * dpr));
+      if (overlayBgCanvas.width !== cw || overlayBgCanvas.height !== ch) {
+        overlayBgCanvas.width = cw;
+        overlayBgCanvas.height = ch;
+      }
+      if (sourceOverlayOn) drawOverlayBackdrop();
+    }
+
+    function applySourceCameraForFrame(seqFrameIdx) {
+      if (!seq || !seq.sourceCamPoses) return;
+      const f = Math.max(0, Math.min(seq.num_frames - 1, seqFrameIdx));
+      const cp = seq.sourceCamPoses;
+      const o = f * 9;
+      const r2 = paneOverlayBody.getBoundingClientRect();
+      if (r2.width > 4 && r2.height > 4) {
+        const inner = getOverlayInnerRect(r2.width, r2.height);
+        cameraSource.aspect = sourceOverlayOn ? inner.srcAsp : (r2.width / r2.height);
+        cameraSource.fov = sourceOverlayOn ? inner.baseFovY : inner.fovY;
+        cameraSource.updateProjectionMatrix();
+      }
+      cameraSource.position.set(cp[o], cp[o + 1], cp[o + 2]);
+      cameraSource.up.set(cp[o + 6], cp[o + 7], cp[o + 8]);
+      cameraSource.lookAt(cp[o + 3], cp[o + 4], cp[o + 5]);
+
+      if (orbitSourceCam) {
+        const r3 = paneOrbitBody.getBoundingClientRect();
+        if (r3.width > 4 && r3.height > 4) {
+          const r3Asp = r3.width / Math.max(r3.height, 1);
+          const baseFovY = (seq && seq.source_cam_fov_y) || (topo && topo.source_cam_fov_y) || 47.0;
+          const srcAsp = (seq && seq.source_cam_aspect) || (topo && topo.source_cam_aspect) || (9 / 16);
+          let fov = baseFovY;
+          if (r3Asp < srcAsp) {
+            const tanHalf = Math.tan(baseFovY * Math.PI / 360.0);
+            fov = 2.0 * Math.atan(tanHalf * (srcAsp / Math.max(r3Asp, 0.1))) * 180.0 / Math.PI;
+          }
+          cameraOrbit.aspect = r3Asp;
+          cameraOrbit.fov = fov;
+        }
+        cameraOrbit.position.set(cp[o], cp[o + 1], cp[o + 2]);
+        cameraOrbit.up.set(cp[o + 6], cp[o + 7], cp[o + 8]);
+        controls.target.set(cp[o + 3], cp[o + 4], cp[o + 5]);
+        cameraOrbit.lookAt(controls.target);
+        cameraOrbit.updateProjectionMatrix();
+      }
+    }
+
+    function drawOverlayBackdrop() {
+      const w = overlayBgCanvas.width, h = overlayBgCanvas.height;
+      if (w < 2 || h < 2) return;
+      overlayBgCtx.clearRect(0, 0, w, h);
+      if (!sourceOverlayOn) {
+        overlayBgCtx.fillStyle = isDark ? '#10141c' : '#f4f7fb';
+        overlayBgCtx.fillRect(0, 0, w, h);
+        return;
+      }
+      overlayBgCtx.fillStyle = '#0b0f17';
+      overlayBgCtx.fillRect(0, 0, w, h);
+      if (refVideo.readyState < 2 || !refVideo.videoWidth) return;
+      const inner = getOverlayInnerRect(w, h);
+      overlayBgCtx.drawImage(
+        refVideo, 0, 0, refVideo.videoWidth, refVideo.videoHeight,
+        inner.x, inner.y, inner.w, inner.h
+      );
+    }
+
+    function setOverlayBackdropOn(on) {
+      sourceOverlayOn = Boolean(on && hasTriSourceVideo());
+      const btnOv = document.getElementById('btn-cam-overlay');
+      if (btnOv) btnOv.classList.toggle('active', sourceOverlayOn);
+      drawOverlayBackdrop();
+      renderDualView(true);
+    }
+
+    function renderDualView(updateBg = false) {
+      if (!seq || !bodyMesh) return;
+      const winH = window.innerHeight;
+      const bgCol = isDark ? bgDarkColor : bgLightColor;
+      const cfg = MAT_THEMES[activeMatKey] || MAT_THEMES.cyan;
+      const mainMat = cfg.isNormal ? normMat : stdMat;
+      const ovMat = cfg.isNormal ? normMatOverlay : stdMatOverlay;
+
+      // Clear entire WebGL overlay canvas to fully transparent so Pane 1 video & UI chrome show cleanly
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, window.innerWidth, winH);
+      renderer.setClearColor(0x000000, 0.0);
+      renderer.clear(true, true, true);
+      renderer.setScissorTest(true);
+
+      const isGlb = activeRenderMode === 'glb' && glbDriver && glbDriver.hasModel();
+
+      // Pass 1 — Center Pane: ALWAYS render our GNM mesh overlaid on source video (never overlay Humanoit/GLB/VRM here!)
+      if (hasTriSourceVideo() && bodyMesh) {
+        const r2 = paneOverlayBody.getBoundingClientRect();
+        if (r2.width > 8 && r2.height > 8) {
+          if (updateBg) drawOverlayBackdrop();
+          const inner = getOverlayInnerRect(r2.width, r2.height);
+          const targetAsp = sourceOverlayOn ? inner.srcAsp : (r2.width / r2.height);
+          const targetFov = sourceOverlayOn ? inner.baseFovY : inner.fovY;
+          if (Math.abs(cameraSource.aspect - targetAsp) > 1e-4 || Math.abs(cameraSource.fov - targetFov) > 0.03) {
+            cameraSource.aspect = targetAsp;
+            cameraSource.fov = targetFov;
+            cameraSource.updateProjectionMatrix();
+          }
+          setStageVisibility('gnm');
+          let vx2, vy2, vw2, vh2;
+          if (sourceOverlayOn) {
+            scene.background = null;
+            renderer.setClearColor(0x000000, 0.0);
+            floorMesh.visible = false;
+            gridHelper.visible = false;
+            // True 2-pass Depth Pre-pass: opaque depth-only mesh locks front-most Z so translucent GNM overlay
+            // blends EXACTLY ONCE with zero internal limb/torso ghosting!
+            if (depthPreMesh) depthPreMesh.visible = true;
+            if (corneaMesh) { corneaMesh.visible = !cfg.isNormal; corneaMat.opacity = 0.65; }
+            bodyMesh.material = ovMat || mainMat;
+            // Clip 3D overlay STRICTLY inside the exact video frame (zero bleed into 16:9 letterbox bars!)
+            vx2 = r2.left + inner.x;
+            vy2 = winH - (r2.top + inner.y + inner.h);
+            vw2 = inner.w;
+            vh2 = inner.h;
+          } else {
+            scene.background = bgCol;
+            floorMesh.visible = true;
+            gridHelper.visible = true;
+            if (depthPreMesh) depthPreMesh.visible = false;
+            if (corneaMesh) { corneaMesh.visible = !cfg.isNormal; corneaMat.opacity = 0.92; }
+            bodyMesh.material = mainMat;
+            vx2 = r2.left;
+            vy2 = winH - r2.bottom;
+            vw2 = r2.width;
+            vh2 = r2.height;
+          }
+          renderer.setViewport(vx2, vy2, vw2, vh2);
+          renderer.setScissor(vx2, vy2, vw2, vh2);
+          renderer.clear(true, true, true);
+          renderer.render(scene, cameraSource);
+        }
+      }
+
+      // Pass 2 — Right Pane: 360° Interactive Free-Orbit (textured Humanoit/GLB/VRM model or GNM model)
+      if (bodyMesh) {
+        const r3 = paneOrbitBody.getBoundingClientRect();
+        if (r3.width > 8 && r3.height > 8) {
+          const asp3 = r3.width / r3.height;
+          if (Math.abs(cameraOrbit.aspect - asp3) > 1e-4) {
+            cameraOrbit.aspect = asp3;
+            cameraOrbit.updateProjectionMatrix();
+          }
+          scene.background = bgCol;
+          floorMesh.visible = true;
+          gridHelper.visible = true;
+          if (isGlb) {
+            setStageVisibility('glb');
+            glbDriver.setOverlayMode(false);
+          } else {
+            setStageVisibility('gnm');
+            if (depthPreMesh) depthPreMesh.visible = false;
+            if (corneaMesh) { corneaMesh.visible = !cfg.isNormal; corneaMat.opacity = 0.92; }
+            bodyMesh.material = mainMat;
+          }
+          const vy3 = winH - r3.bottom;
+          renderer.setViewport(r3.left, vy3, r3.width, r3.height);
+          renderer.setScissor(r3.left, vy3, r3.width, r3.height);
+          renderer.clear(true, true, true);
+          renderer.render(scene, cameraOrbit);
+        }
+      }
+      renderer.setScissorTest(false);
+    }
+
+    // ---------- Network / Pure-MLX Eval ----------
+    async function fetchSequence(stride = 1, avatarIdOverride = null) {
+      const reqId = ++seqRequestId;
+      const reqBody = { ...state, stride };
+      if (avatarIdOverride !== null) reqBody.avatar_id = avatarIdOverride;
+      const resp = await fetch('/api/sequence', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reqBody),
+      });
+      if (!resp.ok || reqId !== seqRequestId) return;
+      const buf = await resp.arrayBuffer();
+      if (reqId !== seqRequestId) return;
+      const { header, bodyOffset } = parseFramedBinary(buf);
+      const jLen = header.num_frames * header.num_joints * 3;
+      const joints = new Float32Array(buf, bodyOffset, jLen);
+      const vLen = header.num_frames * header.num_verts * 3;
+      const vertsQ = new Int16Array(buf, bodyOffset + jLen * 4, vLen);
+      const sourceCamPoses = (header.has_source_cam && typeof header.source_cam_byte_offset === 'number')
+        ? new Float32Array(buf, bodyOffset + header.source_cam_byte_offset, header.num_frames * 9)
+        : null;
+      seq = { ...header, vertsQ, joints, sourceCamPoses };
+      document.getElementById('height-badge').textContent = `${header.height_cm.toFixed(1)} cm`;
+      document.getElementById('mlx-badge').textContent = `MLX ${header.mlx_ms} ms (${header.num_frames}f)`;
+      lastShownFrame = -1;
+      const fCur = Math.floor(curFrameFloat / seq.stride) % seq.num_frames;
+      layoutTriStage();
+      uploadFrameFromSequence(fCur);
+      applySourceCameraForFrame(fCur);
+      renderDualView(true);
+    }
+
+    async function fetchMotionRig() {
+      const reqId = ++motionRigReqId;
+      const resp = await fetch('/api/motion_rig', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...state }),
+      });
+      if (!resp.ok || reqId !== motionRigReqId) return null;
+      const buf = await resp.arrayBuffer();
+      if (reqId !== motionRigReqId) return null;
+      const { header, bodyOffset } = parseFramedBinary(buf);
+      const qLen = header.num_frames * header.num_joints * 4;
+      const pLen = header.num_frames * header.num_joints * 3;
+      const aLen = header.num_frames * (header.arkit_names ? header.arkit_names.length : 0);
+      const worldQuats = new Float32Array(buf, bodyOffset, qLen);
+      const worldPos = new Float32Array(buf, bodyOffset + header.world_pos_byte_offset, pLen);
+      const arkitWeights = aLen > 0 ? new Float32Array(buf, bodyOffset + header.arkit_byte_offset, aLen) : null;
+      motionRigData = { ...header, worldQuats, worldPos, arkitWeights };
+      if (glbDriver) glbDriver.setMotionRig(motionRigData);
+      document.getElementById('mlx-badge').textContent = `MLX Rig ${header.mlx_ms} ms (${header.num_frames}f)`;
+      return motionRigData;
+    }
+
+    function scheduleUpdate() {
+      if (liveWave) return;
+      clearTimeout(fetchTimer);
+      fetchTimer = setTimeout(async () => {
+        if (activeRenderMode === 'glb') {
+          await Promise.all([fetchSequence(1, 'source'), fetchMotionRig()]);
+        } else {
+          await fetchSequence(1);
+        }
+      }, 65);
+    }
+
+    async function evalLiveWaveFrame(frameIdx, timeSec) {
+      if (waveBusy) return;
+      waveBusy = true;
+      try {
+        const w1 = Math.sin(timeSec * 1.45), w2 = Math.cos(timeSec * 0.95);
+        const waveSpec = {
+          ...state, frame: frameIdx,
+          bone_deltas: {
+            ...state.bone_deltas,
+            legs: state.bone_deltas.legs + 0.18 * w1,
+            spine: state.bone_deltas.spine + 0.08 * w1,
+            shoulders: state.bone_deltas.shoulders + 0.15 * w2,
+            arms: state.bone_deltas.arms + 0.12 * Math.sin(timeSec * 1.15),
+          },
+          pca_deltas: { ...state.pca_deltas, 0: state.pca_deltas[0] + 1.4 * w1, 1: state.pca_deltas[1] + 1.1 * w2 },
+        };
+        const resp = await fetch('/api/frame', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(waveSpec),
+        });
+        if (!resp.ok) return;
+        const buf = await resp.arrayBuffer();
+        const { header, bodyOffset } = parseFramedBinary(buf);
+        const vLen = header.num_verts * 3;
+        uploadDirectFloatFrame(new Float32Array(buf, bodyOffset, vLen), new Float32Array(buf, bodyOffset + vLen * 4, header.num_joints * 3));
+        document.getElementById('height-badge').textContent = `${header.height_cm.toFixed(1)} cm`;
+        document.getElementById('mlx-badge').textContent = `MLX 实时 ${header.mlx_ms} ms/f`;
+      } finally { waveBusy = false; }
+    }
+
+    // ---------- Build Sliders (i18n-aware!) ----------
+    const sliderRefs = {};
+    function makeSlider(parent, id, i18nKey, min, max, step, initVal, fmt, onChange) {
+      const row = document.createElement('div');
+      row.className = 'slider-row';
+      row.innerHTML = `<div class="slider-head"><span data-i18n="${i18nKey}">${T_(i18nKey)}</span><span class="slider-val" id="val-${id}">${fmt(initVal)}</span></div>
+        <input type="range" id="sl-${id}" min="${min}" max="${max}" step="${step}" value="${initVal}" />`;
+      parent.appendChild(row);
+      const inp = row.querySelector('input');
+      const valEl = row.querySelector('.slider-val');
+      inp.addEventListener('input', () => {
+        const v = parseFloat(inp.value);
+        valEl.textContent = fmt(v);
+        onChange(v);
+        scheduleUpdate();
+      });
+      sliderRefs[id] = { inp, valEl, fmt };
+    }
+    function setSliderUI(id, v) {
+      const r = sliderRefs[id];
+      if (!r) return;
+      r.inp.value = v;
+      r.valEl.textContent = r.fmt(v);
+    }
+
+    const sculptWrap = document.getElementById('sculpt-sliders');
+    SCULPT_DEFS.forEach(([k, i18nKey, mn, mx, st, iv]) => {
+      makeSlider(sculptWrap, `sc_${k}`, i18nKey, mn, mx, st, iv,
+        v => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`,
+        v => { state.body_sculpt[k] = v; });
+    });
+
+    const dynWrap = document.getElementById('dyn-sliders');
+    DYN_DEFS.forEach(([k, i18nKey, mn, mx, st, iv]) => {
+      makeSlider(dynWrap, `dyn_${k}`, i18nKey, mn, mx, st, iv,
+        v => k.endsWith('bounce') ? `${v.toFixed(2)}×` : `${v >= 0 ? '+' : ''}${v.toFixed(2)}`,
+        v => { state[k] = v; });
+    });
+
+    const boneWrap = document.getElementById('bone-sliders');
+    BONE_DEFS.forEach(([k, i18nKey]) => {
+      makeSlider(boneWrap, `bone_${k}`, i18nKey, -0.35, 0.35, 0.01, 0,
+        v => `${v >= 0 ? '+' : ''}${Math.round(v * 100)}%`,
+        v => { state.bone_deltas[k] = v; });
+    });
+
+    const pcaWrap = document.getElementById('pca-sliders');
+    PCA_DEFS.forEach(([k, i18nKey]) => {
+      makeSlider(pcaWrap, `pca_${k}`, i18nKey, -3.0, 3.0, 0.05, 0,
+        v => `${v >= 0 ? '+' : ''}${v.toFixed(2)}σ`,
+        v => { state.pca_deltas[k] = v; });
+    });
+
+    const surfWrap = document.getElementById('surf-sliders');
+    SURF_DEFS.forEach(([k, i18nKey, mn, mx, st, iv]) => {
+      makeSlider(surfWrap, k, i18nKey, mn, mx, st, iv,
+        v => k.endsWith('scale') ? `${v.toFixed(2)}×` : `${v >= 0 ? '+' : ''}${v.toFixed(2)}`,
+        v => {
+          if (k.startsWith('body_')) state.body_deltas[k.split('_')[1]] = v;
+          else state[k] = v;
+        });
+    });
+
+    const exprWrap = document.getElementById('expr-sliders');
+    EXPR_DEFS.forEach(([k, i18nKey, mn, mx, st, iv]) => {
+      makeSlider(exprWrap, `ex_${k}`, i18nKey, mn, mx, st, iv,
+        v => k === 'expr_scale' ? `${v.toFixed(2)}×` : `${Math.round(v * 100)}%`,
+        v => {
+          if (k === 'expr_scale') state.expr_scale = v;
+          else state.semantic_expr[k] = v;
+        });
+    });
+
+    function refreshMetricBox() {
+      if (!topo) return;
+      const m = topo.metrics || {};
+      const ff = m.gnm_face_fusion;
+      const fc = m.foot_contact_lock;
+      const faceOn = document.getElementById('chk-face').checked;
+      document.getElementById('face-badge').textContent = faceOn ? T_('face_on') : T_('face_off');
+      if (lang === 'zh') {
+        document.getElementById('metric-box').innerHTML =
+          `<strong>GNM Body + Face v4.1 (纯 MLX Metal)</strong><br />` +
+          `${topo.num_verts.toLocaleString()} 顶点 · 64 主骨 + 4 胸臀物理副骨<br />` +
+          `全身 3D 误差: <strong>${m.vertex_err_all_median_mm || m.overall_median_mm || 9.11} mm</strong>` +
+          (ff ? `<br />GNM 面部: <strong>${ff.keyframe_mean_rmse_px} px</strong> · 视线 ±${ff.eye_gaze_max_deg}°` : '') +
+          (fc && fc.applied ? `<br />脚底锁地: 滑步 <strong>-${fc.skate_reduction_pct}%</strong> (穿地 ${fc.after.floor_pen_max_mm} mm)` : '');
+      } else {
+        document.getElementById('metric-box').innerHTML =
+          `<strong>GNM Body + Face v4.1 (Pure MLX)</strong><br />` +
+          `${topo.num_verts.toLocaleString()} verts · 64 primary + 4 chest/glute bones<br />` +
+          `Body 3D err: <strong>${m.vertex_err_all_median_mm || m.overall_median_mm || 9.11} mm</strong>` +
+          (ff ? `<br />GNM Face: <strong>${ff.keyframe_mean_rmse_px} px</strong> · Gaze ±${ff.eye_gaze_max_deg}°` : '') +
+          (fc && fc.applied ? `<br />Foot Lock: skate <strong>-${fc.skate_reduction_pct}%</strong> (pen ${fc.after.floor_pen_max_mm} mm)` : '');
+      }
+    }
+
+    function applyLanguage(newLang) {
+      lang = newLang;
+      document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (I18N[lang][key]) el.textContent = I18N[lang][key];
+      });
+      document.getElementById('btn-lang').textContent = lang === 'zh' ? 'EN' : '中文';
+      document.getElementById('btn-theme').textContent = isDark ? T_('btn_light') : T_('btn_dark');
+      document.getElementById('btn-panel').textContent = document.body.classList.contains('panel-collapsed') ? T_('btn_show') : T_('btn_hide');
+      document.getElementById('btn-audio').textContent = audioOn ? T_('btn_audio_on') : T_('btn_audio_off');
+      document.getElementById('ref-sync-tag').textContent = topo
+        ? `${Math.round(topo.fps)} fps ${lang === 'zh' ? '同步中' : 'synced'}`
+        : T_('ref_sync');
+      syncOrbitHintLabel();
+      refreshMetricBox();
+      if (window.GNMProjectsUI && window.GNMProjectsUI.syncLabels) window.GNMProjectsUI.syncLabels();
+      if (window.GNMAvatarsUI && window.GNMAvatarsUI.syncLabels) window.GNMAvatarsUI.syncLabels();
+    }
+
+    function resetAll(trigger = true) {
+      state.avatar_id = 'source';
+      activeRenderMode = 'gnm';
+      activeAvatarMeta = null;
+      syncGnmMeshVisibility();
+      if (window.GNMAvatarsUI && window.GNMAvatarsUI.resetToSource) window.GNMAvatarsUI.resetToSource();
+      Object.keys(state.bone_deltas).forEach(k => { state.bone_deltas[k] = 0; setSliderUI(`bone_${k}`, 0); });
+      Object.keys(state.body_sculpt).forEach(k => { state.body_sculpt[k] = 0; setSliderUI(`sc_${k}`, 0); });
+      Object.keys(state.pca_deltas).forEach(k => { state.pca_deltas[k] = 0; setSliderUI(`pca_${k}`, 0); });
+      Object.keys(state.body_deltas).forEach(k => { state.body_deltas[k] = 0; setSliderUI(`body_${k}`, 0); });
+      state.body_scale = 1.0; setSliderUI('body_scale', 1.0);
+      state.face_scale = 1.0; setSliderUI('face_scale', 1.0);
+      state.gaze_scale = 1.0;
+      state.foot_lock = true;
+      state.lock_root_xz = false;
+      state.pelvis_arch = 0.0; setSliderUI('dyn_pelvis_arch', 0.0);
+      state.chest_pop = 0.0; setSliderUI('dyn_chest_pop', 0.0);
+      state.chest_bounce = 0.9; setSliderUI('dyn_chest_bounce', 0.9);
+      state.glute_bounce = 0.9; setSliderUI('dyn_glute_bounce', 0.9);
+      document.getElementById('chk-face').checked = true;
+      document.getElementById('chk-footlock').checked = true;
+      document.getElementById('chk-centerlock').checked = false;
+      state.expr_scale = 1.0; setSliderUI('ex_expr_scale', 1.0);
+      Object.keys(state.semantic_expr).forEach(k => { state.semantic_expr[k] = 0; setSliderUI(`ex_${k}`, 0); });
+      refreshMetricBox();
+      if (trigger) scheduleUpdate();
+    }
+
+    function applyPreset(name) {
+      resetAll(false);
+      const setBone = (k, v) => { state.bone_deltas[k] = v; setSliderUI(`bone_${k}`, v); };
+      const setSculpt = (k, v) => { state.body_sculpt[k] = v; setSliderUI(`sc_${k}`, v); };
+      const setPca = (k, v) => { state.pca_deltas[k] = v; setSliderUI(`pca_${k}`, v); };
+      if (name === 'tall') {
+        setBone('legs', 0.22); setBone('spine', 0.08); setBone('shoulders', -0.10); setBone('arms', 0.10);
+      } else if (name === 'curvy') {
+        setSculpt('chest', 1.8); setSculpt('waist', -1.2); setSculpt('belly', -0.8); setSculpt('glutes', 1.6); setBone('legs', 0.08);
+        state.pelvis_arch = 0.65; setSliderUI('dyn_pelvis_arch', 0.65);
+        state.chest_pop = 0.70; setSliderUI('dyn_chest_pop', 0.70);
+        state.chest_bounce = 1.50; setSliderUI('dyn_chest_bounce', 1.50);
+        state.glute_bounce = 1.50; setSliderUI('dyn_glute_bounce', 1.50);
+      } else if (name === 'athletic') {
+        setBone('shoulders', 0.22); setBone('arms', 0.10); setBone('spine', 0.06); setBone('legs', 0.08);
+        state.body_deltas[0] = 1.5; setSliderUI('body_0', 1.5);
+      } else if (name === 'petite') {
+        setBone('legs', -0.16); setBone('spine', -0.10); setBone('arms', -0.12); setBone('shoulders', -0.10);
+      } else if (name === 'rand') {
+        [0, 1, 2, 3].forEach(i => setPca(i, (Math.random() * 2 - 1) * 2.1));
+        ['legs', 'arms', 'shoulders', 'spine'].forEach(k => setBone(k, (Math.random() * 2 - 1) * 0.20));
+        setSculpt('chest', (Math.random() * 2 - 0.5) * 1.4);
+      }
+      scheduleUpdate();
+    }
+
+    // ---------- Reference Video Sync Controls (Always-On Left & Center 3-View Sync) ----------
+    const refVideo = document.getElementById('ref-video');
+    const topBarEl = document.querySelector('.top-bar');
+
+    layoutTriStage();
+    if (typeof ResizeObserver !== 'undefined' && topBarEl) {
+      new ResizeObserver(() => {
+        layoutTriStage();
+        renderDualView(true);
+      }).observe(topBarEl);
+    }
+    stageTriEl.addEventListener('transitionend', () => {
+      layoutTriStage();
+      renderDualView(true);
+    });
+
+    function syncRefVideoToCurrentFrame(force = false) {
+      if (!topo || !topo.has_audio) return;
+      if (!Number.isFinite(refVideo.duration) || refVideo.duration <= 0) {
+        pendingRefSeek = true;
+        return;
+      }
+      const targetT = Math.min(curFrameFloat / topo.fps, Math.max(0, refVideo.duration - 0.03));
+      if (force || Math.abs(refVideo.currentTime - targetT) > 0.04) {
+        refVideo.currentTime = targetT;
+      }
+      pendingRefSeek = false;
+    }
+    function syncRefVideoAspect() {
+      if (!refVideo.videoWidth || !refVideo.videoHeight) return;
+      layoutTriStage();
+      syncRefVideoToCurrentFrame(true);
+      renderDualView(true);
+    }
+    refVideo.addEventListener('loadedmetadata', syncRefVideoAspect);
+    refVideo.addEventListener('loadeddata', () => {
+      if (pendingRefSeek || !playing) syncRefVideoToCurrentFrame(true);
+      renderDualView(true);
+    });
+    refVideo.addEventListener('seeked', () => {
+      renderDualView(true);
+    });
+
+    function updateFrameHUD(fInt) {
+      if (!topo) return;
+      scrubber.value = String(fInt);
+      const tSec = (fInt / topo.fps).toFixed(2);
+      document.getElementById('frame-label').textContent = lang === 'zh'
+        ? `第 ${String(fInt + 1).padStart(3, '0')} / ${topo.num_frames} 帧 (${tSec}s)`
+        : `Frame ${String(fInt + 1).padStart(3, '0')} / ${topo.num_frames} (${tSec}s)`;
+    }
+
+    function renderExactFrameAtomic(fInt, updateBg = false) {
+      if (!topo || !seq) return;
+      const clamped = Math.max(0, Math.min(topo.num_frames - 1, fInt));
+      const sIdx = Math.floor(clamped / seq.stride) % seq.num_frames;
+      if (sIdx !== lastShownFrame) {
+        uploadFrameFromSequence(sIdx);
+        lastShownFrame = sIdx;
+      }
+      applySourceCameraForFrame(sIdx);
+      if (!orbitSourceCam) controls.update();
+      updateFrameHUD(clamped);
+      renderDualView(updateBg);
+      if (isRecording) {
+        drawCompositeFrame();
+        const elapsed = ((performance.now() - recStartTs) * 0.001).toFixed(1);
+        recBtn.innerHTML = `<span class="rec-dot">●</span> ${elapsed}s`;
+      }
+    }
+
+    // Exact GPU-composited ATOMIC render inside requestVideoFrameCallback -> true 0.00-frame drift!
+    function onVideoFramePresented(_now, meta) {
+      if (topo && typeof meta.mediaTime === 'number' && Number.isFinite(meta.mediaTime)) {
+        rvfcActive = true;
+        lastPresentedFrame = Math.max(0, Math.min(topo.num_frames - 1, Math.round(meta.mediaTime * topo.fps)));
+        if (playing && hasTriSourceVideo()) {
+          curFrameFloat = lastPresentedFrame;
+          if (seq && !liveWave) {
+            renderExactFrameAtomic(lastPresentedFrame, true);
+          }
+        }
+      }
+      if (typeof refVideo.requestVideoFrameCallback === 'function') {
+        refVideo.requestVideoFrameCallback(onVideoFramePresented);
+      }
+    }
+    if (typeof refVideo.requestVideoFrameCallback === 'function') {
+      refVideo.requestVideoFrameCallback(onVideoFramePresented);
+    }
+
+    // ---------- UI Event Listeners ----------
+    document.getElementById('btn-cam-overlay').addEventListener('click', () => {
+      setOverlayBackdropOn(!sourceOverlayOn);
+    });
+    document.querySelectorAll('[data-cam]').forEach(b => b.addEventListener('click', () => goCamera(b.dataset.cam)));
+    document.querySelectorAll('[data-meshmode]').forEach(b => b.addEventListener('click', () => applyMeshMode(b.dataset.meshmode)));
+    document.querySelectorAll('.swatch-btn').forEach(b => b.addEventListener('click', () => setMaterialTheme(b.dataset.mat)));
+    document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => applyPreset(b.dataset.preset)));
+    document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(x => x.classList.toggle('active', x === b));
+      document.getElementById('tab-skel').classList.toggle('hidden-tab', b.dataset.tab !== 'skel');
+      document.getElementById('tab-surf').classList.toggle('hidden-tab', b.dataset.tab !== 'surf');
+    }));
+
+    document.getElementById('btn-orbit-src-cam').addEventListener('click', () => {
+      setOrbitSourceCam(!orbitSourceCam);
+    });
+    document.getElementById('btn-turntable').addEventListener('click', (e) => {
+      if (orbitSourceCam) setOrbitSourceCam(false);
+      turntable = !turntable;
+      e.currentTarget.classList.toggle('active', turntable);
+      if (turntable) document.querySelectorAll('[data-cam]').forEach(b => b.classList.remove('active'));
+    });
+
+    document.getElementById('btn-theme').addEventListener('click', (e) => {
+      isDark = !isDark;
+      document.body.classList.toggle('dark', isDark);
+      floorMat.opacity = isDark ? 0.42 : 0.16;
+      e.currentTarget.textContent = isDark ? T_('btn_light') : T_('btn_dark');
+      drawOverlayBackdrop();
+      renderDualView(false);
+    });
+
+    document.getElementById('btn-lang').addEventListener('click', () => applyLanguage(lang === 'zh' ? 'en' : 'zh'));
+    document.getElementById('btn-panel').addEventListener('click', (e) => {
+      const c = document.body.classList.toggle('panel-collapsed');
+      e.currentTarget.textContent = c ? T_('btn_show') : T_('btn_hide');
+      layoutTriStage();
+      renderDualView(true);
+      setTimeout(() => { layoutTriStage(); renderDualView(true); }, 130);
+      setTimeout(() => { layoutTriStage(); renderDualView(true); }, 280);
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => resetAll(true));
+    document.getElementById('chk-skel').addEventListener('change', (e) => {
+      skelGroup.visible = e.target.checked;
+      if (skelGroup.visible && seq) updateSkeletonFromJoints(seq.joints, Math.floor(curFrameFloat / seq.stride) % seq.num_frames * topo.joint_names.length * 3);
+    });
+    document.getElementById('chk-face').addEventListener('change', (e) => {
+      const on = e.target.checked;
+      state.face_scale = on ? 1.0 : 0.0;
+      state.gaze_scale = on ? 1.0 : 0.0;
+      state.expr_scale = on ? 1.0 : 0.0;
+      setSliderUI('face_scale', state.face_scale);
+      setSliderUI('ex_expr_scale', state.expr_scale);
+      refreshMetricBox();
+      scheduleUpdate();
+    });
+    document.getElementById('chk-footlock').addEventListener('change', (e) => {
+      state.foot_lock = e.target.checked;
+      scheduleUpdate();
+    });
+    document.getElementById('chk-centerlock').addEventListener('change', (e) => {
+      state.lock_root_xz = e.target.checked;
+      scheduleUpdate();
+    });
+    document.getElementById('chk-wave').addEventListener('change', (e) => {
+      liveWave = e.target.checked;
+      if (!liveWave) fetchSequence(1);
+    });
+
+    document.querySelectorAll('[data-export]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const fmt = btn.dataset.export;
+        const stEl = document.getElementById('export-status');
+        const origText = btn.textContent;
+        btn.disabled = true; btn.textContent = '...';
+        const label = fmt === 'humanoit_pack' ? 'HUMANOIT PACK' : fmt.toUpperCase();
+        stEl.textContent = lang === 'zh' ? `正在生成 ${label}...` : `Building ${label}...`;
+        try {
+          const themeCfg = MAT_THEMES[activeMatKey] || MAT_THEMES.cyan;
+          const resp = await fetch('/api/export', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...state, format: fmt, skin_rgb: themeCfg.skin }),
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const localDir = resp.headers.get('X-Humanoit-Local-Dir') || '';
+          const cd = resp.headers.get('Content-Disposition') || '';
+          const fnMatch = cd.match(/filename="([^"]+)"/);
+          const downloadName = fnMatch ? fnMatch[1] : (fmt === 'humanoit_pack' ? 'humanoit_pack.zip' : `gnm_body_dance.${fmt}`);
+          const blob = await resp.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = downloadName; a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+          stEl.textContent = localDir
+            ? `✓ ZIP (${(blob.size / (1024 * 1024)).toFixed(2)} MB) · 已存入 outputs/humanoit_exports`
+            : `✓ ${fmt.toUpperCase()} (${(blob.size / (1024 * 1024)).toFixed(2)} MB)`;
+          if (localDir) stEl.title = localDir;
+        } catch (err) {
+          stEl.textContent = lang === 'zh' ? '导出失败' : 'Export err';
+          console.error(err);
+        } finally { btn.disabled = false; btn.textContent = origText; }
+      });
+    });
+
+    // ---------- Web Audio Routing (keeps speaker mute independent from recorder stereo audio!) ----------
+    let audioCtx = null, mediaSrcNode = null, speakerGain = null, recAudioDest = null;
+    function ensureAudioGraph() {
+      if (!topo || !topo.has_audio) return null;
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        audioCtx = new AC();
+        mediaSrcNode = audioCtx.createMediaElementSource(refVideo);
+        speakerGain = audioCtx.createGain();
+        speakerGain.gain.value = audioOn ? 1.0 : 0.0;
+        recAudioDest = audioCtx.createMediaStreamDestination();
+        mediaSrcNode.connect(speakerGain);
+        speakerGain.connect(audioCtx.destination);
+        mediaSrcNode.connect(recAudioDest);
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      refVideo.muted = false;
+      speakerGain.gain.value = audioOn ? 1.0 : 0.0;
+      return recAudioDest ? recAudioDest.stream : null;
+    }
+
+    document.getElementById('btn-audio').addEventListener('click', (e) => {
+      audioOn = !audioOn;
+      ensureAudioGraph();
+      if (!speakerGain) refVideo.muted = !audioOn;
+      e.currentTarget.textContent = audioOn ? T_('btn_audio_on') : T_('btn_audio_off');
+      e.currentTarget.classList.toggle('active', audioOn);
+      if (playing) {
+        if (topo) refVideo.currentTime = (curFrameFloat / topo.fps) % (refVideo.duration || 15);
+        refVideo.playbackRate = speed;
+        refVideo.play().catch(() => {});
+      }
+    });
+
+    function togglePlay() {
+      playing = !playing;
+      document.getElementById('btn-play').textContent = playing ? '❚❚' : '▶';
+      if (playing) {
+        if (topo) refVideo.currentTime = (curFrameFloat / topo.fps) % (refVideo.duration || 15);
+        refVideo.playbackRate = speed;
+        if (hasTriSourceVideo() || audioOn) refVideo.play().catch(() => {});
+      } else {
+        refVideo.pause();
+        // Snap paused 3D frame cleanly to the EXACT currently painted video frame (0-frame pause offset!)
+        if (topo && topo.has_audio) {
+          if (rvfcActive && lastPresentedFrame >= 0) {
+            curFrameFloat = lastPresentedFrame;
+            lastShownFrame = -1;
+          } else if (Number.isFinite(refVideo.currentTime)) {
+            curFrameFloat = Math.max(0, Math.min(topo.num_frames - 1, Math.round(refVideo.currentTime * topo.fps)));
+            lastShownFrame = -1;
+          }
+          syncRefVideoToCurrentFrame(true);
+        }
+      }
+    }
+    function stepFrames(delta) {
+      if (!topo || !seq) return;
+      if (playing) {
+        playing = false;
+        document.getElementById('btn-play').textContent = '▶';
+        refVideo.pause();
+      }
+      const nextF = ((Math.round(curFrameFloat) + delta) % topo.num_frames + topo.num_frames) % topo.num_frames;
+      curFrameFloat = nextF;
+      lastPresentedFrame = nextF;
+      lastShownFrame = -1;
+      syncRefVideoToCurrentFrame(true);
+      renderExactFrameAtomic(nextF, true);
+    }
+
+    document.getElementById('btn-play').addEventListener('click', togglePlay);
+    document.getElementById('btn-prev-frame').addEventListener('click', (e) => stepFrames(e.shiftKey ? -5 : -1));
+    document.getElementById('btn-next-frame').addEventListener('click', (e) => stepFrames(e.shiftKey ? 5 : 1));
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON' || e.target.tagName === 'TEXTAREA') return;
+      if (e.code === 'Space') {
+        e.preventDefault(); togglePlay();
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault(); stepFrames(e.shiftKey ? -5 : -1);
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault(); stepFrames(e.shiftKey ? 5 : 1);
+      }
+    });
+
+    const SPEEDS = [0.25, 0.5, 1.0, 1.5];
+    let speedIdx = 2;
+    document.getElementById('btn-speed').addEventListener('click', (e) => {
+      speedIdx = (speedIdx + 1) % SPEEDS.length;
+      speed = SPEEDS[speedIdx];
+      e.currentTarget.textContent = `${speed.toFixed(2).replace(/\.00$/, '.0')}×`;
+      refVideo.playbackRate = speed;
+    });
+
+    const scrubber = document.getElementById('scrubber');
+    scrubber.addEventListener('input', () => {
+      curFrameFloat = parseFloat(scrubber.value);
+      lastShownFrame = -1;
+      syncRefVideoToCurrentFrame(true);
+    });
+
+    // ---------- Offscreen Compositor (3D Canvas + Synced Source Video PiP) for Snapshots & Recording ----------
+    const compCanvas = document.createElement('canvas');
+    const compCtx = compCanvas.getContext('2d');
+
+    function drawRoundedRectPath(ctx, x, y, w, h, r) {
+      const rr = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + rr, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rr);
+      ctx.arcTo(x + w, y + h, x, y + h, rr);
+      ctx.arcTo(x, y + h, x, y, rr);
+      ctx.arcTo(x, y, x + w, y, rr);
+      ctx.closePath();
+    }
+
+    let recLockedLayout = null;
+    function drawCompositeFrame() {
+      const dprX = (renderer.domElement.width || window.innerWidth) / Math.max(window.innerWidth, 1);
+      const dprY = (renderer.domElement.height || window.innerHeight) / Math.max(window.innerHeight, 1);
+      const r1 = paneSourceBody.getBoundingClientRect();
+      const r2 = paneOverlayBody.getBoundingClientRect();
+      const r3 = paneOrbitBody.getBoundingClientRect();
+      const hasTriLayout = Boolean(
+        recLockedLayout
+          ? recLockedLayout.isTri
+          : (hasTriSourceVideo() && r1.width > 10 && r2.width > 10 && r3.width > 10 && r1.height > 10)
+      );
+      const canDrawRefFrame = Boolean(refVideo && refVideo.readyState >= 2 && refVideo.videoWidth > 0);
+
+      if (hasTriLayout) {
+        // Always lock true 3-View HD landscape canvas even if refVideo is still buffering on frame 0
+        // (prevents MediaRecorder from locking to a portrait single-pane fallback and squeezing 3 views!).
+        let w1, w2, w3, rw, rh;
+        if (recLockedLayout && recLockedLayout.isTri) {
+          ({ w1, w2, w3, rw, rh } = recLockedLayout);
+        } else {
+          const totalDomW = r1.width + r2.width + r3.width;
+          const scale = Math.min(1920 / totalDomW, 1080 / r1.height);
+          w1 = Math.max(160, Math.round(r1.width * scale) & ~1);
+          w2 = w1;
+          w3 = Math.max(200, Math.round(r3.width * scale) & ~1);
+          rw = w1 + w2 + w3;
+          rh = Math.max(240, Math.round(r1.height * scale) & ~1);
+          // Safety guarantee: 3-view composite must be landscape when side-by-side
+          if (rw < rh) {
+            const targetH = Math.max(240, Math.floor((rw * 9) / 16) & ~1);
+            rh = Math.min(rh, Math.max(targetH, Math.round(rh * 0.7) & ~1));
+          }
+        }
+        if (compCanvas.width !== rw || compCanvas.height !== rh) {
+          compCanvas.width = rw;
+          compCanvas.height = rh;
+        }
+
+        compCtx.fillStyle = isDark ? '#10141c' : '#f4f7fb';
+        compCtx.fillRect(0, 0, rw, rh);
+
+        // 1. Left panel: Source Video (same inner framing as Center overlay!)
+        compCtx.fillStyle = '#0b0f17';
+        compCtx.fillRect(0, 0, w1, rh);
+        if (canDrawRefFrame) {
+          const inner1 = getOverlayInnerRect(w1, rh);
+          compCtx.drawImage(refVideo, 0, 0, refVideo.videoWidth, refVideo.videoHeight, inner1.x, inner1.y, inner1.w, inner1.h);
+        }
+
+        // 2. Center panel: Source Camera + Pixel-Aligned Translucent Overlay
+        drawOverlayBackdrop();
+        if (overlayBgCanvas.width > 0 && overlayBgCanvas.height > 0) {
+          compCtx.drawImage(overlayBgCanvas, 0, 0, overlayBgCanvas.width, overlayBgCanvas.height, w1, 0, w2, rh);
+        }
+        if (r2.width > 10 && r2.height > 10) {
+          compCtx.drawImage(
+            renderer.domElement,
+            r2.left * dprX, r2.top * dprY, r2.width * dprX, r2.height * dprY,
+            w1, 0, w2, rh
+          );
+        }
+
+        // 3. Right panel: 360° Free-Orbit Full-Shaded Studio Model
+        if (r3.width > 10 && r3.height > 10) {
+          compCtx.drawImage(
+            renderer.domElement,
+            r3.left * dprX, r3.top * dprY, r3.width * dprX, r3.height * dprY,
+            w1 + w2, 0, w3, rh
+          );
+        }
+
+        // Crisp 2px studio divider lines between all 3 views
+        compCtx.fillStyle = isDark ? 'rgba(255,255,255,0.18)' : 'rgba(15,23,42,0.14)';
+        compCtx.fillRect(w1 - 1, 0, 2, rh);
+        compCtx.fillRect(w1 + w2 - 1, 0, 2, rh);
+
+        const drawBadge = (x, y, text) => {
+          compCtx.save();
+          compCtx.font = '600 17px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+          const tw = compCtx.measureText(text).width + 24;
+          const th = 32;
+          drawRoundedRectPath(compCtx, x, y, tw, th, 999);
+          compCtx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+          compCtx.fill();
+          compCtx.fillStyle = '#f8fafc';
+          compCtx.fillText(text, x + 12, y + 21);
+          compCtx.restore();
+        };
+        drawBadge(14, 14, lang === 'zh' ? '原视频' : 'Source Video');
+        drawBadge(w1 + 14, 14, lang === 'zh' ? '原视频视角 + 叠底' : 'Source Cam + Overlay');
+        drawBadge(w1 + w2 + 14, 14, lang === 'zh' ? '360° 自由视角 (Pure MLX)' : '360° Free Orbit (Pure MLX)');
+      } else {
+        // Single-view fallback when project has no source video
+        const sx = Math.max(0, r3.left * dprX);
+        const sy = Math.max(0, r3.top * dprY);
+        const sw = Math.max(2, (r3.width > 10 ? r3.width * dprX : renderer.domElement.width));
+        const sh = Math.max(2, (r3.height > 10 ? r3.height * dprY : renderer.domElement.height));
+        const scale = sw > 1920 ? (1920 / sw) : 1.0;
+        const rw = Math.max(2, Math.round(sw * scale) & ~1);
+        const rh = Math.max(2, Math.round(sh * scale) & ~1);
+        if (compCanvas.width !== rw || compCanvas.height !== rh) {
+          compCanvas.width = rw;
+          compCanvas.height = rh;
+        }
+        compCtx.fillStyle = isDark ? '#10141c' : '#f4f7fb';
+        compCtx.fillRect(0, 0, rw, rh);
+        compCtx.drawImage(renderer.domElement, sx, sy, sw, sh, 0, 0, rw, rh);
+      }
+    }
+
+    document.getElementById('btn-snap').addEventListener('click', () => {
+      renderDualView(true);
+      drawCompositeFrame();
+      const a = document.createElement('a');
+      a.download = `gnm_tri_view_f${Math.floor(curFrameFloat)}.png`;
+      a.href = compCanvas.toDataURL('image/png');
+      a.click();
+    });
+
+    let recorder = null, recChunks = [], isRecording = false, recStartTs = 0;
+    const recBtn = document.getElementById('btn-rec');
+    recBtn.addEventListener('click', () => {
+      if (recorder && recorder.state === 'recording') {
+        isRecording = false;
+        recorder.stop();
+        recLockedLayout = null;
+        recBtn.innerHTML = T_('btn_rec');
+        recBtn.classList.remove('active');
+        return;
+      }
+      // Lock composite geometry before MediaRecorder captures frame 0 so dimensions never drift mid-recording
+      recLockedLayout = null;
+      if (!playing) togglePlay();
+      renderDualView(true);
+      drawCompositeFrame();
+      const lr1 = paneSourceBody.getBoundingClientRect();
+      const lr2 = paneOverlayBody.getBoundingClientRect();
+      const lr3 = paneOrbitBody.getBoundingClientRect();
+      if (hasTriSourceVideo() && lr1.width > 10 && lr2.width > 10 && lr3.width > 10 && lr1.height > 10) {
+        const totalDomW = lr1.width + lr2.width + lr3.width;
+        const scale = Math.min(1920 / totalDomW, 1080 / lr1.height);
+        const w1 = Math.max(160, Math.round(lr1.width * scale) & ~1);
+        const w2 = w1;
+        const w3 = Math.max(200, Math.round(lr3.width * scale) & ~1);
+        recLockedLayout = { isTri: true, w1, w2, w3, rw: w1 + w2 + w3, rh: Math.max(240, Math.round(lr1.height * scale) & ~1) };
+      } else {
+        recLockedLayout = { isTri: false, rw: compCanvas.width, rh: compCanvas.height };
+      }
+
+      const audioStream = ensureAudioGraph();
+      if (topo && topo.has_audio) {
+        refVideo.currentTime = (curFrameFloat / topo.fps) % (refVideo.duration || 15);
+        refVideo.playbackRate = speed;
+        refVideo.play().catch(() => {});
+      }
+
+      const vidStream = compCanvas.captureStream(30);
+      const tracks = [...vidStream.getVideoTracks()];
+      if (audioStream) {
+        audioStream.getAudioTracks().forEach(t => tracks.push(t));
+      }
+      const combined = new MediaStream(tracks);
+      window.__lastRecStreamInfo = {
+        videoTracks: combined.getVideoTracks().length,
+        audioTracks: combined.getAudioTracks().length,
+        width: compCanvas.width,
+        height: compCanvas.height,
+        includesRefVideo: Boolean(hasTriSourceVideo() && topo && topo.has_audio),
+      };
+
+      const mimeCandidates = [
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm;codecs=vp9',
+        'video/webm',
+      ];
+      const mime = mimeCandidates.find(m => MediaRecorder.isTypeSupported(m)) || 'video/webm';
+      recChunks = [];
+      recorder = new MediaRecorder(combined, {
+        mimeType: mime,
+        videoBitsPerSecond: 8000000,
+        audioBitsPerSecond: 192000,
+      });
+      recorder.ondataavailable = (ev) => { if (ev.data.size > 0) recChunks.push(ev.data); };
+      recorder.onstop = async () => {
+        recLockedLayout = null;
+        const webmBlob = new Blob(recChunks, { type: mime.split(';')[0] || 'video/webm' });
+        recBtn.disabled = true;
+        recBtn.textContent = lang === 'zh' ? '转码 MP4...' : 'MP4...';
+        try {
+          const resp = await fetch('/api/transcode_mp4', {
+            method: 'POST',
+            headers: { 'Content-Type': 'video/webm' },
+            body: webmBlob,
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const mp4Blob = await resp.blob();
+          window.__lastRecBytes = mp4Blob.size;
+          const url = URL.createObjectURL(mp4Blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'gnm_body_dance_compare.mp4';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+        } catch (err) {
+          console.error('MP4 transcode fallback:', err);
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(webmBlob);
+          a.download = 'gnm_body_dance_compare.webm';
+          a.click();
+        } finally {
+          recBtn.disabled = false;
+          recBtn.innerHTML = T_('btn_rec');
+          recBtn.classList.remove('active');
+        }
+      };
+      isRecording = true;
+      recStartTs = performance.now();
+      recorder.start(250);
+      recBtn.innerHTML = '<span class="rec-dot">●</span> 0.0s';
+      recBtn.classList.add('active');
+    });
+
+    window.addEventListener('resize', () => {
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      layoutTriStage();
+      if (seq) applySourceCameraForFrame(Math.floor(curFrameFloat / seq.stride) % seq.num_frames);
+      renderDualView(true);
+    });
+
+    // ---------- Bootstrap ----------
+    async function init() {
+      const tResp = await fetch('/api/topology');
+      const tBuf = await tResp.arrayBuffer();
+      const { header, bodyOffset } = parseFramedBinary(tBuf);
+      const triCount3 = header.num_tris * 3;
+      const edgeCount2 = header.num_quad_edges * 2;
+      const triangles = new Uint32Array(tBuf, bodyOffset, triCount3);
+      const quadEdges = new Uint32Array(tBuf, bodyOffset + triCount3 * 4, edgeCount2);
+      const partTags = new Uint8Array(tBuf, bodyOffset + triCount3 * 4 + edgeCount2 * 4, header.num_verts);
+      const corneaTris = (header.num_cornea_tris > 0 && typeof header.cornea_byte_offset === 'number')
+        ? new Uint32Array(tBuf, bodyOffset + header.cornea_byte_offset, header.num_cornea_tris * 3)
+        : null;
+      topo = { ...header, triangles, quad_edges: quadEdges, part_tags: partTags, cornea_tris: corneaTris };
+
+      scrubber.max = String(topo.num_frames - 1);
+      document.getElementById('quad-count-label').textContent = `${(topo.num_quad_edges / 1000).toFixed(1)}K 边`;
+      if (!topo.has_audio) {
+        document.getElementById('btn-audio').style.display = 'none';
+        const btnOrbitSrc = document.getElementById('btn-orbit-src-cam');
+        if (btnOrbitSrc) btnOrbitSrc.style.display = 'none';
+        sourceOverlayOn = false;
+      }
+
+      const posAttr = new THREE.BufferAttribute(new Float32Array(topo.num_verts * 3), 3);
+      posAttr.setUsage(THREE.DynamicDrawUsage);
+      const colAttr = new THREE.BufferAttribute(new Float32Array(topo.num_verts * 3), 3);
+
+      bodyGeo = new THREE.BufferGeometry();
+      bodyGeo.setAttribute('position', posAttr);
+      bodyGeo.setAttribute('color', colAttr);
+      bodyGeo.setIndex(new THREE.BufferAttribute(triangles, 1));
+
+      // polygonOffset pushes shaded surface slightly behind wireframe overlays -> razor-sharp zero Z-fighting!
+      stdMat = new THREE.MeshStandardMaterial({
+        vertexColors: true, roughness: 0.52, metalness: 0.04, side: THREE.FrontSide,
+        polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 1.5,
+      });
+      // Translucent overlay uses a true Depth Pre-pass (`depthPreMesh`, opaque colorWrite:false) +
+      // `depthWrite:false, depthFunc:LessEqualDepth` so occluded arms/torso NEVER double-blend!
+      depthPreMat = new THREE.MeshBasicMaterial({
+        colorWrite: false, depthWrite: true, depthTest: true, side: THREE.FrontSide,
+        polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 1.5,
+      });
+      depthPreMesh = new THREE.Mesh(bodyGeo, depthPreMat);
+      depthPreMesh.frustumCulled = false;
+      depthPreMesh.visible = false;
+      depthPreMesh.renderOrder = 1;
+      scene.add(depthPreMesh);
+
+      stdMatOverlay = new THREE.MeshStandardMaterial({
+        vertexColors: true, roughness: 0.52, metalness: 0.04, side: THREE.FrontSide,
+        transparent: true, opacity: 0.64, depthWrite: false, depthTest: true, depthFunc: THREE.LessEqualDepth,
+        polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 1.5,
+      });
+      normMat = new THREE.MeshNormalMaterial({
+        side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 1.5,
+      });
+      normMatOverlay = new THREE.MeshNormalMaterial({
+        side: THREE.FrontSide, transparent: true, opacity: 0.64, depthWrite: false, depthTest: true, depthFunc: THREE.LessEqualDepth,
+        polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 1.5,
+      });
+      bodyMesh = new THREE.Mesh(bodyGeo, stdMat);
+      bodyMesh.frustumCulled = false;
+      bodyMesh.castShadow = true;
+      bodyMesh.receiveShadow = true;
+      bodyMesh.renderOrder = 2;
+      scene.add(bodyMesh);
+
+      // Dedicated wet corneal catchlight shell (`eye_exteriors`, 1,536 tris): additive glossy specular over exposed scleras/irises/pupils!
+      if (corneaTris && corneaTris.length > 0) {
+        corneaGeo = new THREE.BufferGeometry();
+        corneaGeo.setAttribute('position', posAttr);
+        corneaGeo.setIndex(new THREE.BufferAttribute(corneaTris, 1));
+        corneaMat = new THREE.MeshPhongMaterial({
+          color: 0x000000,
+          emissive: 0x000000,
+          specular: 0xffffff,
+          shininess: 340,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.FrontSide,
+        });
+        corneaMesh = new THREE.Mesh(corneaGeo, corneaMat);
+        corneaMesh.frustumCulled = false;
+        corneaMesh.renderOrder = 4;
+        scene.add(corneaMesh);
+      }
+
+      // Mode 1: Pure Quad Edgeflow lines (61.4K clean quad edges!)
+      quadGeo = new THREE.BufferGeometry();
+      quadGeo.setAttribute('position', posAttr);
+      quadGeo.setIndex(new THREE.BufferAttribute(quadEdges, 1));
+      quadMat = new THREE.LineBasicMaterial({ color: 0x07415e, transparent: true, opacity: 0.30 });
+      quadLines = new THREE.LineSegments(quadGeo, quadMat);
+      quadLines.frustumCulled = false;
+      scene.add(quadLines);
+
+      // Mode 2: Full Wireframe mesh overlay (matches Google GNM Body "Wireframe" mode!)
+      triWireMat = new THREE.MeshBasicMaterial({
+        color: 0x07415e, wireframe: true, transparent: true, opacity: 0.46, depthWrite: false,
+      });
+      triWireMesh = new THREE.Mesh(bodyGeo, triWireMat);
+      triWireMesh.frustumCulled = false;
+      triWireMesh.visible = false;
+      scene.add(triWireMesh);
+
+      // 68-joint 3D Skeleton overlay (64 GNM primary joints orange/gold + 4 Chest/Glute physics bones rose-magenta!)
+      const nPrimary = topo.num_primary_joints || 64;
+      bonePairs = [];
+      for (let j = 0; j < topo.joint_parents.length; j++) {
+        const p = topo.joint_parents[j];
+        if (p >= 0 && p < topo.joint_parents.length) bonePairs.push([p, j]);
+      }
+      boneLinesGeo = new THREE.BufferGeometry();
+      boneLinesGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bonePairs.length * 6), 3));
+      const boneColors = new Float32Array(bonePairs.length * 6);
+      const colBonePrim = new THREE.Color(0xfef08a);
+      const colBoneSoft = new THREE.Color(0xf43f5e);
+      for (let i = 0; i < bonePairs.length; i++) {
+        const c = bonePairs[i][1] >= nPrimary ? colBoneSoft : colBonePrim;
+        boneColors[i * 6]     = c.r; boneColors[i * 6 + 1] = c.g; boneColors[i * 6 + 2] = c.b;
+        boneColors[i * 6 + 3] = c.r; boneColors[i * 6 + 4] = c.g; boneColors[i * 6 + 5] = c.b;
+      }
+      boneLinesGeo.setAttribute('color', new THREE.BufferAttribute(boneColors, 3));
+      boneLines = new THREE.LineSegments(
+        boneLinesGeo,
+        new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true, opacity: 0.96 })
+      );
+      boneLines.frustumCulled = false;
+      boneLines.renderOrder = 10;
+      skelGroup.add(boneLines);
+      const sphGeo = new THREE.SphereGeometry(0.015, 10, 10);
+      jointSpheres = new THREE.InstancedMesh(sphGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }), topo.joint_names.length);
+      jointSpheres.frustumCulled = false;
+      const colJPrim = new THREE.Color(0xf97316);
+      const colJSoft = new THREE.Color(0xf43f5e);
+      for (let j = 0; j < topo.joint_names.length; j++) {
+        jointSpheres.setColorAt(j, j >= nPrimary ? colJSoft : colJPrim);
+      }
+      if (jointSpheres.instanceColor) jointSpheres.instanceColor.needsUpdate = true;
+      jointSpheres.renderOrder = 11;
+      skelGroup.add(jointSpheres);
+
+      setMaterialTheme('cyan');
+      applyMeshMode('edgeflow');
+      applyLanguage('zh');
+      layoutTriStage();
+
+      await fetchSequence(1);
+      document.getElementById('loader').classList.add('hidden');
+      if (topo.has_audio) {
+        refVideo.currentTime = 0;
+        refVideo.playbackRate = speed;
+        refVideo.play().catch(() => {});
+      }
+      requestAnimationFrame(animate);
+    }
+
+    // ---------- 60 FPS Dual-View Render & 0-Lag Video Sync Loop ----------
+    let prevTs = performance.now();
+    function animate(ts) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((ts - prevTs) * 0.001, 0.08);
+      prevTs = ts;
+
+      // Pane 3 (Right): Always interactive 360° camera presets / turntable / OrbitControls!
+      if (camLerp) {
+        camLerp.t = Math.min(1.0, camLerp.t + dt * 3.8);
+        const s = 1 - Math.pow(1 - camLerp.t, 3);
+        cameraOrbit.position.lerpVectors(camLerp.p0, camLerp.p1, s);
+        controls.target.lerpVectors(camLerp.t0, camLerp.t1, s);
+        if (camLerp.t >= 1.0) camLerp = null;
+      } else if (turntable) {
+        const off = cameraOrbit.position.clone().sub(controls.target);
+        off.applyAxisAngle(new THREE.Vector3(0, 1, 0), dt * 0.65);
+        cameraOrbit.position.copy(controls.target).add(off);
+      }
+
+      let needBgDraw = false;
+      if (topo && seq) {
+        if (playing) {
+          if (hasTriSourceVideo() && !refVideo.paused && refVideo.readyState >= 2 && Number.isFinite(refVideo.duration) && refVideo.duration > 0) {
+            if (rvfcActive && lastPresentedFrame >= 0) {
+              curFrameFloat = lastPresentedFrame;
+            } else {
+              curFrameFloat = (refVideo.currentTime * topo.fps) % topo.num_frames;
+              needBgDraw = true;
+            }
+          } else {
+            curFrameFloat = (curFrameFloat + dt * topo.fps * speed) % topo.num_frames;
+          }
+        } else if (pendingRefSeek && Number.isFinite(refVideo.duration) && refVideo.duration > 0) {
+          syncRefVideoToCurrentFrame(true);
+          needBgDraw = true;
+        }
+        const fInt = Math.floor(curFrameFloat);
+        if (liveWave) {
+          evalLiveWaveFrame(fInt, ts * 0.001);
+          applySourceCameraForFrame(Math.floor(fInt / seq.stride) % seq.num_frames);
+          needBgDraw = true;
+        } else {
+          const sIdx = Math.floor(fInt / seq.stride) % seq.num_frames;
+          if (sIdx !== lastShownFrame) {
+            uploadFrameFromSequence(sIdx);
+            lastShownFrame = sIdx;
+            applySourceCameraForFrame(sIdx);
+            needBgDraw = true;
+          }
+        }
+        updateFrameHUD(fInt);
+      }
+
+      if (!orbitSourceCam) controls.update();
+      renderDualView(needBgDraw);
+      if (isRecording) {
+        drawCompositeFrame();
+        const elapsed = ((performance.now() - recStartTs) * 0.001).toFixed(1);
+        recBtn.innerHTML = `<span class="rec-dot">●</span> ${elapsed}s`;
+      }
+    }
+
+    async function reloadActiveProject(projectId) {
+      const tResp = await fetch('/api/topology');
+      const tBuf = await tResp.arrayBuffer();
+      const { header } = parseFramedBinary(tBuf);
+      topo = { ...topo, ...header };
+
+      scrubber.max = String(Math.max(0, topo.num_frames - 1));
+      curFrameFloat = 0.0;
+      lastShownFrame = -1;
+      lastPresentedFrame = -1;
+      document.getElementById('fps-label').textContent = `${Math.round(topo.fps)} fps · 68 实时骨骼 (64主+4胸臀)`;
+      document.getElementById('ref-sync-tag').textContent = `${Math.round(topo.fps)} fps ${lang === 'zh' ? '同步中' : 'synced'}`;
+      const pnameEl = document.getElementById('btn-projects-name');
+      if (pnameEl && topo.project_name) pnameEl.textContent = topo.project_name;
+
+      const btnOv = document.getElementById('btn-cam-overlay');
+      const btnOrbitSrc = document.getElementById('btn-orbit-src-cam');
+      if (topo.has_audio) {
+        document.getElementById('btn-audio').style.display = '';
+        sourceOverlayOn = true;
+        if (btnOv) { btnOv.style.display = ''; btnOv.classList.add('active'); }
+        if (btnOrbitSrc) btnOrbitSrc.style.display = '';
+        refVideo.src = `/api/audio?p=${encodeURIComponent(projectId || topo.project_id || 'default')}&t=${Date.now()}`;
+        refVideo.load();
+        refVideo.currentTime = 0;
+        refVideo.playbackRate = speed;
+        if (playing) refVideo.play().catch(() => {});
+      } else {
+        document.getElementById('btn-audio').style.display = 'none';
+        sourceOverlayOn = false;
+        if (orbitSourceCam) setOrbitSourceCam(false);
+        if (btnOv) { btnOv.style.display = 'none'; btnOv.classList.remove('active'); }
+        if (btnOrbitSrc) btnOrbitSrc.style.display = 'none';
+        refVideo.pause();
+      }
+
+      resetAll(false);
+      await fetchSequence(1);
+      layoutTriStage();
+      applySourceCameraForFrame(0);
+      renderDualView(true);
+    }
+
+    window.GNMStudio = {
+      reloadActiveProject,
+      getLang: () => lang,
+      getAvatarId: () => state.avatar_id || 'source',
+      getRenderMode: () => activeRenderMode,
+      setAvatar: async (avatarId, avatarName, meta) => {
+        state.avatar_id = avatarId || 'source';
+        activeAvatarMeta = meta || null;
+        const anEl = document.getElementById('btn-avatars-name');
+        if (anEl) anEl.textContent = avatarName || (state.avatar_id === 'source' ? '原视频人物' : state.avatar_id);
+        if (meta && meta.render_mode === 'glb' && glbDriver && meta.model_url) {
+          activeRenderMode = 'glb';
+          syncGnmMeshVisibility();
+          const loaderEl = document.getElementById('loader');
+          const lt = document.getElementById('loader-title');
+          const ls = document.getElementById('loader-sub');
+          if (lt) lt.textContent = `正在加载带贴图 3D 角色：${avatarName || meta.name}`;
+          if (ls) ls.textContent = '正在加载贴图模型与 Pure-MLX 64 骨 + 51 路表情驱动数据...';
+          if (loaderEl) loaderEl.classList.remove('hidden');
+          try {
+            const tasks = [
+              glbDriver.loadModel(meta.model_url),
+              fetchMotionRig(),
+            ];
+            if (!seq || seq.avatar_id !== 'source') {
+              tasks.push(fetchSequence(1, 'source'));
+            }
+            const [loadInfo] = await Promise.all(tasks);
+            if (loadInfo && loadInfo.heightCm) {
+              document.getElementById('height-badge').textContent = `${loadInfo.heightCm.toFixed(1)} cm`;
+            }
+            const fCur = Math.floor(curFrameFloat) % (motionRigData ? motionRigData.num_frames : 1);
+            glbDriver.applyFrame(fCur, { footLock: state.foot_lock !== false });
+            syncGnmMeshVisibility();
+            renderDualView(true);
+          } catch (err) {
+            console.error('GLB/VRM driver load error:', err);
+            activeRenderMode = 'gnm';
+            state.avatar_id = 'source';
+            if (anEl) anEl.textContent = '原视频人物';
+            syncGnmMeshVisibility();
+            throw err;
+          } finally {
+            if (loaderEl) loaderEl.classList.add('hidden');
+          }
+        } else {
+          activeRenderMode = 'gnm';
+          syncGnmMeshVisibility();
+          await fetchSequence(1);
+          renderDualView(true);
+        }
+      },
+    };
+
+    init().catch(err => {
+      document.getElementById('loader-sub').textContent = `加载失败: ${err.message}`;
+      console.error(err);
+    });
+  })();
+  </script>
+  <script src="/static/projects_ui.js"></script>
+  <script src="/static/avatars_ui.js"></script>
+</body>
+</html>

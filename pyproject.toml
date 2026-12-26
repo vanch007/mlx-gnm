@@ -18,6 +18,10 @@ dependencies = [
     "pillow",
 ]
 
+[project.scripts]
+mlx-gnm-mocap = "mlx_gnm.mocap.cli:main"
+mlx-gnm-studio = "mlx_gnm.mocap.web_studio:main"
+
 [project.optional-dependencies]
 dev = [
     "pytest",
