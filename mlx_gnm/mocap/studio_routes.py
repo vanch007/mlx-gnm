@@ -397,6 +397,20 @@ def make_handler(engine: GNMStudioEngine, projects: StudioProjectManager, avatar
                     self._send_bytes(engine.eval_motion_rig_binary(spec), "application/octet-stream")
                 elif parsed == "/api/frame":
                     self._send_bytes(engine.eval_single_frame_binary(spec), "application/octet-stream")
+                elif parsed == "/api/gs/render":
+                    jpg_bytes, gs_meta = engine.render_gs_frame_jpeg(spec)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Content-Length", str(len(jpg_bytes)))
+                    self.send_header("X-GS-GPU-Ms", str(gs_meta.get("gpu_ms", 0)))
+                    self.send_header("X-GS-Total-Ms", str(gs_meta.get("total_ms", 0)))
+                    self.send_header("X-GS-Splats", str(gs_meta.get("splats", 0)))
+                    self.send_header("X-GS-SH-Degree", str(gs_meta.get("sh_degree", 0)))
+                    self.send_header("X-GS-Height-Cm", str(gs_meta.get("height_cm", 183.0)))
+                    self.send_header("X-GS-Head-Pos", json.dumps(gs_meta.get("head_pos", [0.0, 1.58, 0.0])))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(jpg_bytes)
                 elif parsed == "/api/export":
                     data, fname, mime, local_dir = engine.export_edited_asset_bytes(spec)
                     self.send_response(200)

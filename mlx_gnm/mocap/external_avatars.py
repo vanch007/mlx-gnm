@@ -172,10 +172,12 @@ class ExternalAvatarStore:
         self.external_dir = self.avatars_dir / "external"
         self.thumbs_dir = self.external_dir / "thumbs"
         self.humanoit_drop_dir = self.avatars_dir / "humanoit_drop"
+        self.gs_avatars_dir = self.avatars_dir / "gs_avatars"
         self.registry_path = self.external_dir / "registry.json"
         self.external_dir.mkdir(parents=True, exist_ok=True)
         self.thumbs_dir.mkdir(parents=True, exist_ok=True)
         self.humanoit_drop_dir.mkdir(parents=True, exist_ok=True)
+        self.gs_avatars_dir.mkdir(parents=True, exist_ok=True)
 
     def _load_registry(self) -> list[dict[str, Any]]:
         if not self.registry_path.is_file():
@@ -261,8 +263,63 @@ class ExternalAvatarStore:
             })
         return items
 
+    def _inspect_ply_header(self, path: Path) -> dict[str, Any]:
+        """Parse ASCII header of a binary 3DGS `.ply` in <1 ms for splat count and SH degree."""
+        count = 0
+        f_rest = 0
+        with path.open("rb") as fh:
+            for _ in range(120):
+                line = fh.readline().decode("ascii", errors="ignore").strip()
+                if line.startswith("element vertex "):
+                    count = int(line.split()[-1])
+                elif line.startswith("property ") and "f_rest_" in line:
+                    f_rest += 1
+                elif line == "end_header":
+                    break
+        sh_deg = {0: 0, 9: 1, 24: 2, 45: 3}.get(f_rest, 0)
+        return {
+            "rig_profile": f"3DGS · SH{sh_deg} MLX",
+            "joint_count": 22,
+            "morph_target_count": 0,
+            "splat_count": count,
+            "sh_degree": sh_deg,
+            "has_arkit_morphs": False,
+            "is_vrm": False,
+            "file_mb": round(path.stat().st_size / (1024.0 * 1024.0), 2),
+        }
+
+    def _scan_gs_avatars(self) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        if not self.gs_avatars_dir.is_dir():
+            return items
+        for fp in sorted(self.gs_avatars_dir.iterdir()):
+            if not fp.is_file() or fp.suffix.lower() != ".ply":
+                continue
+            aid = f"gs_{_slug_id(fp.stem)}"
+            try:
+                info = self._inspect_ply_header(fp)
+            except Exception:
+                continue
+            tp = self.get_thumb_path(aid)
+            items.append({
+                "id": aid,
+                "name": f"3DGS · {fp.stem}",
+                "filename": fp.name,
+                "category": "gs3d",
+                "render_mode": "gs3d",
+                "builtin": False,
+                "from_gs_dir": True,
+                "model_url": f"/api/avatars/external/{aid}/model",
+                "has_thumb": tp is not None,
+                "thumb_url": f"/api/avatars/external/{aid}/thumb?t={int(tp.stat().st_mtime)}" if tp else "",
+                "created_at": int(fp.stat().st_mtime),
+                **info,
+            })
+        return items
+
     def list_external_avatars(self) -> list[dict[str, Any]]:
-        """Return Humanoit drop-dir models first, then uploaded GLBs, then built-in presets."""
+        """Return 3DGS avatars, Humanoit drop-dir models, uploaded GLBs, then built-in presets."""
+        gs_items = self._scan_gs_avatars()
         drops = self._scan_humanoit_drop()
         registry = self._load_registry()
         uploads: list[dict[str, Any]] = []
@@ -283,7 +340,7 @@ class ExternalAvatarStore:
                 builtins.append(rec)
             else:
                 uploads.append(rec)
-        return drops + uploads + builtins
+        return gs_items + drops + uploads + builtins
 
     def save_uploaded_glb(
         self,
@@ -359,6 +416,13 @@ class ExternalAvatarStore:
     def get_model_path(self, avatar_id: str) -> Path | None:
         if not avatar_id:
             return None
+        if avatar_id.startswith("gs_"):
+            if self.gs_avatars_dir.is_dir():
+                for fp in self.gs_avatars_dir.iterdir():
+                    if fp.is_file() and fp.suffix.lower() == ".ply":
+                        if f"gs_{_slug_id(fp.stem)}" == avatar_id:
+                            return fp
+            return None
         if avatar_id.startswith("hdrop_"):
             for fp in self.humanoit_drop_dir.iterdir():
                 if fp.is_file() and fp.suffix.lower() in ALLOWED_MODEL_EXTS:
@@ -374,6 +438,13 @@ class ExternalAvatarStore:
     def get_thumb_path(self, avatar_id: str) -> Path | None:
         if not avatar_id:
             return None
+        if avatar_id.startswith("gs_"):
+            mp = self.get_model_path(avatar_id)
+            if mp is not None:
+                for ext in (".jpg", ".png"):
+                    cand = mp.with_suffix(ext)
+                    if cand.is_file() and cand.stat().st_size > 256:
+                        return cand
         safe = re.sub(r"[^a-zA-Z0-9_-]+", "", str(avatar_id))
         if not safe:
             return None
@@ -405,7 +476,7 @@ class ExternalAvatarStore:
         return self.get_model_path(avatar_id) is not None
 
     def delete_avatar(self, avatar_id: str) -> None:
-        if avatar_id.startswith("hdrop_"):
+        if avatar_id.startswith(("hdrop_", "gs_")):
             fp = self.get_model_path(avatar_id)
             if not fp:
                 raise FileNotFoundError(f"未找到模型: {avatar_id}")

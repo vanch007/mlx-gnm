@@ -315,7 +315,9 @@
         <span class="pane-title" data-i18n="pane_orbit_title">360° 可调视角</span>
         <span class="pane-pill" id="pane-orbit-hint" data-i18n="pane_orbit_hint">拖拽旋转 · 滚轮缩放</span>
       </div>
-      <div class="pane-body" id="pane-orbit-body"></div>
+      <div class="pane-body" id="pane-orbit-body" style="position:relative;">
+        <img id="gs-view-img" alt="Pure-MLX 3DGS" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;display:none;z-index:2;" />
+      </div>
     </section>
   </main>
 
@@ -773,13 +775,14 @@
     }
 
     function setStageVisibility(mode) {
-      const showGnm = mode !== 'glb';
+      const showGnm = mode === 'gnm';
+      const showGlb = mode === 'glb';
       if (bodyMesh) bodyMesh.visible = showGnm;
       if (corneaMesh) corneaMesh.visible = showGnm && !(MAT_THEMES[activeMatKey] && MAT_THEMES[activeMatKey].isNormal);
       if (quadLines) quadLines.visible = showGnm && (meshMode === 'edgeflow');
       if (triWireMesh) triWireMesh.visible = showGnm && (meshMode === 'wireframe');
       if (depthPreMesh && !showGnm) depthPreMesh.visible = false;
-      if (glbDriver) glbDriver.setVisible(!showGnm);
+      if (glbDriver) glbDriver.setVisible(showGlb);
     }
 
     function syncGnmMeshVisibility() {
@@ -1171,8 +1174,29 @@
         }
       }
 
-      // Pass 2 — Right Pane: 360° Interactive Free-Orbit (textured Humanoit/GLB/VRM model or GNM model)
-      if (bodyMesh) {
+      // Pass 2 — Right Pane: 360° Interactive Free-Orbit (Pure-MLX 3DGS / Humanoit GLB / GNM)
+      const gsImgEl = document.getElementById('gs-view-img');
+      if (activeRenderMode === 'gs3d') {
+        if (gsImgEl) gsImgEl.style.display = 'block';
+        const r3 = paneOrbitBody.getBoundingClientRect();
+        if (r3.width > 8 && r3.height > 8) {
+          const asp3 = r3.width / r3.height;
+          if (Math.abs(cameraOrbit.aspect - asp3) > 1e-4) {
+            cameraOrbit.aspect = asp3;
+            cameraOrbit.updateProjectionMatrix();
+          }
+          scene.background = bgCol;
+          floorMesh.visible = false;
+          gridHelper.visible = false;
+          setStageVisibility('none');
+          const vy3 = winH - r3.bottom;
+          renderer.setViewport(r3.left, vy3, r3.width, r3.height);
+          renderer.setScissor(r3.left, vy3, r3.width, r3.height);
+          renderer.clear(true, true, true);
+          scheduleGsRender();
+        }
+      } else if (bodyMesh) {
+        if (gsImgEl) gsImgEl.style.display = 'none';
         const r3 = paneOrbitBody.getBoundingClientRect();
         if (r3.width > 8 && r3.height > 8) {
           const asp3 = r3.width / r3.height;
@@ -2292,6 +2316,77 @@
       renderDualView(true);
     }
 
+    let gsInFlight = false, gsPending = false, gsLastUrl = null;
+    let gsLastHeadPos = [0.0, 1.58, 0.0];
+    let gsLastGpuMs = 0.0;
+
+    async function renderGsFrameNow(drawFloorGrid = true) {
+      if (activeRenderMode !== 'gs3d' || !state.avatar_id) return null;
+      const r3 = paneOrbitBody.getBoundingClientRect();
+      const w = Math.max(128, Math.round(r3.width));
+      const h = Math.max(128, Math.round(r3.height));
+      const nF = topo ? topo.num_frames : 1;
+      const fIdx = Math.max(0, Math.min(nF - 1, Math.floor(curFrameFloat) % nF));
+      const payload = {
+        avatar_id: state.avatar_id,
+        frame: fIdx,
+        width: w,
+        height: h,
+        cam_pos: [cameraOrbit.position.x, cameraOrbit.position.y, cameraOrbit.position.z],
+        cam_target: [controls.target.x, controls.target.y, controls.target.z],
+        fov: cameraOrbit.fov,
+        is_dark: isDark,
+        foot_lock: state.foot_lock !== false,
+        lock_root_xz: Boolean(state.lock_root_xz),
+        draw_floor_grid: drawFloorGrid,
+      };
+      const resp = await fetch('/api/gs/render', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!resp.ok) return null;
+      const gpuMs = parseFloat(resp.headers.get('X-GS-GPU-Ms') || '0');
+      const splats = parseInt(resp.headers.get('X-GS-Splats') || '0', 10);
+      const shDeg = resp.headers.get('X-GS-SH-Degree') || '2';
+      const hCm = resp.headers.get('X-GS-Height-Cm');
+      const hpHdr = resp.headers.get('X-GS-Head-Pos');
+      if (hpHdr) {
+        try { gsLastHeadPos = JSON.parse(hpHdr); } catch (_) {}
+      }
+      gsLastGpuMs = gpuMs;
+      if (hCm) {
+        const hb = document.getElementById('height-badge');
+        if (hb) hb.textContent = `${hCm} cm`;
+      }
+      const lb = document.getElementById('mlx-badge');
+      if (lb && splats > 0) {
+        lb.textContent = `MLX 3DGS ${gpuMs.toFixed(1)} ms (${Math.round(splats / 1000)}K SH${shDeg})`;
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const gsImgEl = document.getElementById('gs-view-img');
+      if (gsImgEl) {
+        await new Promise((resolve) => {
+          gsImgEl.onload = resolve;
+          gsImgEl.onerror = resolve;
+          gsImgEl.src = url;
+        });
+      }
+      if (gsLastUrl) URL.revokeObjectURL(gsLastUrl);
+      gsLastUrl = url;
+      return { gpuMs, splats, headPos: gsLastHeadPos };
+    }
+
+    function scheduleGsRender() {
+      if (gsInFlight) { gsPending = true; return; }
+      gsInFlight = true;
+      renderGsFrameNow(true).catch(() => {}).finally(() => {
+        gsInFlight = false;
+        if (gsPending) { gsPending = false; scheduleGsRender(); }
+      });
+    }
+
     window.GNMStudio = {
       reloadActiveProject,
       getLang: () => lang,
@@ -2299,9 +2394,11 @@
       getRenderMode: () => activeRenderMode,
       getNumFrames: () => (topo ? topo.num_frames : 0),
       getHeadPos: () => {
+        if (activeRenderMode === 'gs3d') return gsLastHeadPos.slice();
         const hp = (glbDriver && glbDriver.hasModel()) ? glbDriver.getHeadWorldPos() : new THREE.Vector3(0, 1.56, 0);
         return [hp.x, hp.y, hp.z];
       },
+      renderGsFrameSync: async (drawFloorGrid = true) => renderGsFrameNow(drawFloorGrid),
       pauseAtFrame: (fInt) => {
         if (playing) togglePlay();
         curFrameFloat = fInt;
@@ -2325,7 +2422,32 @@
         activeAvatarMeta = meta || null;
         const anEl = document.getElementById('btn-avatars-name');
         if (anEl) anEl.textContent = avatarName || (state.avatar_id === 'source' ? '原视频人物' : state.avatar_id);
-        if (meta && meta.render_mode === 'glb' && glbDriver && meta.model_url) {
+        if (meta && meta.render_mode === 'gs3d') {
+          activeRenderMode = 'gs3d';
+          syncGnmMeshVisibility();
+          const loaderEl = document.getElementById('loader');
+          const lt = document.getElementById('loader-title');
+          const ls = document.getElementById('loader-sub');
+          if (lt) lt.textContent = `正在加载 Pure-MLX 3DGS 角色：${avatarName || meta.name}`;
+          if (ls) ls.textContent = '正在加载 520K SH2 高斯球与双四元数实时蒙皮驱动引擎...';
+          if (loaderEl) loaderEl.classList.remove('hidden');
+          try {
+            if (!seq || seq.avatar_id !== 'source') {
+              await fetchSequence(1, 'source');
+            }
+            renderDualView(true);
+            await renderGsFrameNow(true);
+          } catch (err) {
+            console.error('3DGS driver load error:', err);
+            activeRenderMode = 'gnm';
+            state.avatar_id = 'source';
+            if (anEl) anEl.textContent = '原视频人物';
+            syncGnmMeshVisibility();
+            throw err;
+          } finally {
+            if (loaderEl) loaderEl.classList.add('hidden');
+          }
+        } else if (meta && meta.render_mode === 'glb' && glbDriver && meta.model_url) {
           activeRenderMode = 'glb';
           syncGnmMeshVisibility();
           const loaderEl = document.getElementById('loader');

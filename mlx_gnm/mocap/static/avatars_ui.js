@@ -293,7 +293,8 @@
 
   function cardHtml(a) {
     const isAct = a.id === activeAvatarId();
-    const isExt = a.render_mode === 'glb';
+    const isGs = a.render_mode === 'gs3d';
+    const isExt = a.render_mode === 'glb' || isGs;
     const isProj = a.category === 'project';
     const thumbUrl = isExt
       ? (a.thumb_url || (a.has_thumb ? `/api/avatars/external/${encodeURIComponent(a.id)}/thumb?t=${encodeURIComponent(a.created_at || '')}` : ''))
@@ -304,6 +305,7 @@
           : '');
     let fallbackIcon = '🎭';
     if (a.category === 'source') fallbackIcon = '🎞';
+    else if (isGs) fallbackIcon = '✨';
     else if (a.category === 'humanoit') fallbackIcon = '💎';
     else if (isExt) fallbackIcon = a.is_vrm ? '🌸' : '🧍';
 
@@ -313,7 +315,8 @@
       : `<div class="proj-thumb-fallback" style="${fbStyle}">${fallbackIcon}</div>`;
 
     const tags = [];
-    if (a.category === 'humanoit') tags.push(`<span class="proj-tag" style="background:rgba(14,165,233,0.14);color:var(--accent);">${tr('tag_humanoit')}</span>`);
+    if (isGs) tags.push(`<span class="proj-tag" style="background:rgba(168,85,247,0.18);color:#c084fc;">3DGS · Pure MLX</span>`);
+    else if (a.category === 'humanoit') tags.push(`<span class="proj-tag" style="background:rgba(14,165,233,0.14);color:var(--accent);">${tr('tag_humanoit')}</span>`);
     else if (isExt) tags.push(`<span class="proj-tag" style="background:rgba(16,185,129,0.14);color:#059669;">${tr('tag_textured')}</span>`);
     else if (a.category === 'source') tags.push(`<span class="proj-tag">${tr('tag_source')}</span>`);
     else if (a.category === 'builtin') tags.push(`<span class="proj-tag">${tr('tag_builtin')}</span>`);
@@ -325,9 +328,11 @@
     if (!isExt && a.body_fitted) tags.push(`<span class="proj-tag">${tr('tag_body_fit')}</span>`);
     if (!isExt && a.face_rmse_px != null) tags.push(`<span class="proj-tag">${a.face_rmse_px} px</span>`);
 
-    const metaText = isExt
-      ? `${a.joint_count || 0} 骨 · ${a.morph_target_count || 0} 表情 · ${(a.file_mb || 0).toFixed(1)} MB`
-      : (a.height_cm ? `${a.height_cm} cm` : (a.category === 'source' ? (curLang() === 'en' ? 'Original dancer' : '当前视频原始身份') : ''));
+    const metaText = isGs
+      ? `${Math.round((a.splat_count || 0) / 1000)}K Splats · SH${a.sh_degree ?? 2} · ${(a.file_mb || 0).toFixed(1)} MB`
+      : (isExt
+        ? `${a.joint_count || 0} 骨 · ${a.morph_target_count || 0} 表情 · ${(a.file_mb || 0).toFixed(1)} MB`
+        : (a.height_cm ? `${a.height_cm} cm` : (a.category === 'source' ? (curLang() === 'en' ? 'Original dancer' : '当前视频原始身份') : '')));
 
     const canDelete = (a.category === 'photo') || (isExt && !a.builtin);
     const delBtn = canDelete
@@ -360,8 +365,8 @@
     const mainEl = $('av-list-main');
     const projEl = $('av-list-proj');
     if (!extEl || !mainEl || !projEl) return;
-    const exts = avatarsList.filter(a => a.render_mode === 'glb');
-    const mains = avatarsList.filter(a => a.render_mode !== 'glb' && a.category !== 'project');
+    const exts = avatarsList.filter(a => a.render_mode === 'glb' || a.render_mode === 'gs3d');
+    const mains = avatarsList.filter(a => a.render_mode !== 'glb' && a.render_mode !== 'gs3d' && a.category !== 'project');
     const projs = avatarsList.filter(a => a.category === 'project');
     $('av-sec-ext-wrap').style.display = exts.length ? '' : 'none';
     extEl.innerHTML = exts.map(cardHtml).join('');

@@ -27,6 +27,8 @@ benchmarks/hook_qc_*.png
 *.vrm
 *.fbx
 *.bvh
+*.ply
+outputs/studio_avatars/gs_avatars/*.ply
 benchmarks/body_v2_*.png
 benchmarks/body_vid_*.png
 benchmarks/user_check_*.png

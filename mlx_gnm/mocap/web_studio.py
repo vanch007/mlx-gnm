@@ -87,6 +87,8 @@ class GNMStudioEngine:
         self.avatar_lib = AvatarLibrary(avatars_dir)
         self.external_avatars = ExternalAvatarStore(self.avatar_lib.avatars_dir)
         self._arkit_cache: dict[tuple[Any, ...], np.ndarray] = {}
+        self._gs_cache: dict[str, Any] = {}
+        self._gs_tfs_cache: dict[tuple[Any, ...], tuple[np.ndarray, np.ndarray]] = {}
         self._last_floor_y = 0.0
         self._mlx_pool.submit(self._init_on_mlx_thread).result()
 
@@ -634,6 +636,81 @@ class GNMStudioEngine:
             mlx_ms=(time.perf_counter() - t0) * 1000.0,
         )
         return _pack_framed_binary(header, wq_f32, wp_f32, ak_f32)
+
+    def render_gs_frame_jpeg(self, spec: dict[str, Any]) -> tuple[bytes, dict[str, Any]]:
+        """Deform & render a resident Pure-MLX Animatable 3DGS avatar frame on the MLX GPU worker."""
+        return self._mlx_pool.submit(self._render_gs_frame_on_mlx, spec).result()
+
+    def _render_gs_frame_on_mlx(self, spec: dict[str, Any]) -> tuple[bytes, dict[str, Any]]:
+        import io
+        from PIL import Image
+        from mlx_gnm.mocap.gs_avatar import PureMLXAnimatable3DGS
+
+        aid = str(spec.get("avatar_id") or "").strip()
+        ply_path = self.external_avatars.get_model_path(aid)
+        if not ply_path or not ply_path.is_file():
+            raise FileNotFoundError(f"3DGS avatar not found: {aid}")
+
+        mtime = int(ply_path.stat().st_mtime)
+        cache_entry = self._gs_cache.get(aid)
+        if cache_entry is None or cache_entry[0] != mtime:
+            j_tpose = np.asarray(
+                self.body.joint_positions_bind_pose(mx.zeros((self.body.identity_dim,), dtype=mx.float32)),
+                dtype=np.float32,
+            )
+            gs = PureMLXAnimatable3DGS(ply_path, list(self.body.joint_names), j_tpose, max_splats=550_000)
+            self._gs_cache[aid] = (mtime, gs)
+        else:
+            gs = cache_entry[1]
+
+        foot_lock = bool(spec.get("foot_lock", True))
+        lock_root_xz = bool(spec.get("lock_root_xz", False))
+        tfs_key = (self.active_project_id, self.num_frames, foot_lock)
+        cached_tfs = self._gs_tfs_cache.get(tfs_key)
+        if cached_tfs is None:
+            rig_spec = {"avatar_id": "source", "foot_lock": foot_lock, "lock_root_xz": lock_root_xz}
+            ident_np, _expr_mx, rots_mx, trs_mx, _ = self._build_params(rig_spec)
+            id_1 = mx.array(ident_np, dtype=mx.float32)
+            j_bind = self.body.joint_positions_bind_pose(id_1)
+            j_bind_b = mx.broadcast_to(j_bind[None, :, :], (self.num_frames, self.body.num_joints, 3))
+            tfs = self.body.joint_transforms_world(j_bind_b, rots_mx, trs_mx)
+            mx.eval(tfs, j_bind)
+            tfs_np = np.asarray(tfs, dtype=np.float32)
+            jb_np = np.asarray(j_bind, dtype=np.float32)
+            if len(self._gs_tfs_cache) >= 4:
+                self._gs_tfs_cache.clear()
+            self._gs_tfs_cache[tfs_key] = (tfs_np, jb_np)
+        else:
+            tfs_np, jb_np = cached_tfs
+
+        fi = int(spec.get("frame", 0)) % self.num_frames
+        w = max(128, min(1440, int(spec.get("width", 960))))
+        h = max(128, min(1080, int(spec.get("height", 720))))
+        cam_pos = tuple(float(v) for v in (spec.get("cam_pos") or [0.0, 1.04, 3.40]))
+        cam_tgt = tuple(float(v) for v in (spec.get("cam_target") or [0.0, 0.94, 0.0]))
+        fov = float(spec.get("fov", 34.0))
+        is_dark = bool(spec.get("is_dark", True))
+        bg_rgb = (22.0 / 255.0, 29.0 / 255.0, 41.0 / 255.0) if is_dark else (244.0 / 255.0, 247.0 / 255.0, 251.0 / 255.0)
+
+        img_u8, meta = gs.render_pose(
+            tfs_np[fi],
+            jb_np,
+            cam_pos,
+            cam_tgt,
+            fov,
+            w,
+            h,
+            bg_rgb=bg_rgb,
+            stage_cx=self._stage_cx,
+            stage_cz=self._stage_cz,
+            floor_y=self._last_floor_y,
+            lock_root_xz=lock_root_xz,
+            draw_floor_grid=bool(spec.get("draw_floor_grid", True)),
+        )
+        buf = io.BytesIO()
+        Image.fromarray(img_u8, mode="RGB").save(buf, format="JPEG", quality=92)
+        meta["height_cm"] = round(gs.rig.height_m * 100.0, 1)
+        return buf.getvalue(), meta
 
     def export_edited_asset_bytes(self, spec: dict[str, Any]) -> tuple[bytes, str, str, str | None]:
         """Bake current UI 5-layer edits into `.glb`, `.bvh`, `.fbx`, or Humanoit pack and return metadata."""
