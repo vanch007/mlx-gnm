@@ -1294,6 +1294,9 @@
       fetchTimer = setTimeout(async () => {
         if (activeRenderMode === 'glb') {
           await Promise.all([fetchSequence(1, 'source'), fetchMotionRig()]);
+        } else if (activeRenderMode === 'gs3d') {
+          await fetchSequence(1, 'source');
+          scheduleGsRender();
         } else {
           await fetchSequence(1);
         }
@@ -2339,6 +2342,10 @@
         foot_lock: state.foot_lock !== false,
         lock_root_xz: Boolean(state.lock_root_xz),
         draw_floor_grid: drawFloorGrid,
+        expr_scale: typeof state.expr_scale === 'number' ? state.expr_scale : 1.0,
+        gaze_scale: typeof state.gaze_scale === 'number' ? state.gaze_scale : 1.0,
+        semantic_expr: state.semantic_expr || {},
+        show_face: document.getElementById('chk-face') ? Boolean(document.getElementById('chk-face').checked) : true,
       };
       const resp = await fetch('/api/gs/render', {
         method: 'POST',
@@ -2349,6 +2356,7 @@
       const gpuMs = parseFloat(resp.headers.get('X-GS-GPU-Ms') || '0');
       const splats = parseInt(resp.headers.get('X-GS-Splats') || '0', 10);
       const shDeg = resp.headers.get('X-GS-SH-Degree') || '2';
+      const hasFaceRig = resp.headers.get('X-GS-Face-Rig') === '1';
       const hCm = resp.headers.get('X-GS-Height-Cm');
       const hpHdr = resp.headers.get('X-GS-Head-Pos');
       if (hpHdr) {
@@ -2361,7 +2369,7 @@
       }
       const lb = document.getElementById('mlx-badge');
       if (lb && splats > 0) {
-        lb.textContent = `MLX 3DGS ${gpuMs.toFixed(1)} ms (${Math.round(splats / 1000)}K SH${shDeg})`;
+        lb.textContent = `MLX 3DGS ${gpuMs.toFixed(1)} ms (${Math.round(splats / 1000)}K SH${shDeg}${hasFaceRig ? ' · 383D Face' : ''})`;
       }
       const blob = await resp.blob();
       const url = URL.createObjectURL(blob);

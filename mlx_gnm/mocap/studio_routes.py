@@ -406,6 +406,7 @@ def make_handler(engine: GNMStudioEngine, projects: StudioProjectManager, avatar
                     self.send_header("X-GS-Total-Ms", str(gs_meta.get("total_ms", 0)))
                     self.send_header("X-GS-Splats", str(gs_meta.get("splats", 0)))
                     self.send_header("X-GS-SH-Degree", str(gs_meta.get("sh_degree", 0)))
+                    self.send_header("X-GS-Face-Rig", "1" if gs_meta.get("has_face_rig") else "0")
                     self.send_header("X-GS-Height-Cm", str(gs_meta.get("height_cm", 183.0)))
                     self.send_header("X-GS-Head-Pos", json.dumps(gs_meta.get("head_pos", [0.0, 1.58, 0.0])))
                     self.send_header("Cache-Control", "no-store")

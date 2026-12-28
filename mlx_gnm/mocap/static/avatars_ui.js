@@ -324,12 +324,13 @@
     else if (isProj) tags.push(`<span class="proj-tag">${tr('tag_project')}</span>`);
 
     if (isExt && a.rig_profile) tags.push(`<span class="proj-tag">${escapeHtml(a.rig_profile)}</span>`);
+    if (isGs && a.has_face_rig) tags.push(`<span class="proj-tag" style="background:rgba(16,185,129,0.16);color:#10b981;">383D GNM Face</span>`);
     if (isExt && a.has_arkit_morphs) tags.push(`<span class="proj-tag">${tr('tag_arkit')}</span>`);
     if (!isExt && a.body_fitted) tags.push(`<span class="proj-tag">${tr('tag_body_fit')}</span>`);
     if (!isExt && a.face_rmse_px != null) tags.push(`<span class="proj-tag">${a.face_rmse_px} px</span>`);
 
     const metaText = isGs
-      ? `${Math.round((a.splat_count || 0) / 1000)}K Splats · SH${a.sh_degree ?? 2} · ${(a.file_mb || 0).toFixed(1)} MB`
+      ? `${Math.round((a.splat_count || 0) / 1000)}K Splats · SH${a.sh_degree ?? 2}${a.has_face_rig ? ' · 383D 表情' : ''} · ${(a.file_mb || 0).toFixed(1)} MB`
       : (isExt
         ? `${a.joint_count || 0} 骨 · ${a.morph_target_count || 0} 表情 · ${(a.file_mb || 0).toFixed(1)} MB`
         : (a.height_cm ? `${a.height_cm} cm` : (a.category === 'source' ? (curLang() === 'en' ? 'Original dancer' : '当前视频原始身份') : '')));

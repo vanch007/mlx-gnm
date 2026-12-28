@@ -88,7 +88,7 @@ class GNMStudioEngine:
         self.external_avatars = ExternalAvatarStore(self.avatar_lib.avatars_dir)
         self._arkit_cache: dict[tuple[Any, ...], np.ndarray] = {}
         self._gs_cache: dict[str, Any] = {}
-        self._gs_tfs_cache: dict[tuple[Any, ...], tuple[np.ndarray, np.ndarray]] = {}
+        self._gs_tfs_cache: dict[tuple[Any, ...], tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
         self._last_floor_y = 0.0
         self._mlx_pool.submit(self._init_on_mlx_thread).result()
 
@@ -652,36 +652,52 @@ class GNMStudioEngine:
             raise FileNotFoundError(f"3DGS avatar not found: {aid}")
 
         mtime = int(ply_path.stat().st_mtime)
+        fr_path = ply_path.with_suffix(".face_rig.npz")
+        fr_mtime = int(fr_path.stat().st_mtime) if fr_path.is_file() else 0
+        cache_key_m = (mtime, fr_mtime)
         cache_entry = self._gs_cache.get(aid)
-        if cache_entry is None or cache_entry[0] != mtime:
+        if cache_entry is None or cache_entry[0] != cache_key_m:
             j_tpose = np.asarray(
                 self.body.joint_positions_bind_pose(mx.zeros((self.body.identity_dim,), dtype=mx.float32)),
                 dtype=np.float32,
             )
             gs = PureMLXAnimatable3DGS(ply_path, list(self.body.joint_names), j_tpose, max_splats=550_000)
-            self._gs_cache[aid] = (mtime, gs)
+            self._gs_cache[aid] = (cache_key_m, gs)
         else:
             gs = cache_entry[1]
 
         foot_lock = bool(spec.get("foot_lock", True))
         lock_root_xz = bool(spec.get("lock_root_xz", False))
-        tfs_key = (self.active_project_id, self.num_frames, foot_lock)
+        expr_scale = float(spec.get("expr_scale", 1.0))
+        gaze_scale = float(spec.get("gaze_scale", 1.0))
+        show_face = bool(spec.get("show_face", True))
+        sem_expr = spec.get("semantic_expr") or {}
+        sem_items = tuple(sorted((str(k).upper(), round(float(v), 4)) for k, v in sem_expr.items() if abs(float(v)) > 1e-5))
+        tfs_key = (self.active_project_id, self.num_frames, foot_lock, round(expr_scale, 4), round(gaze_scale, 4), sem_items)
         cached_tfs = self._gs_tfs_cache.get(tfs_key)
         if cached_tfs is None:
-            rig_spec = {"avatar_id": "source", "foot_lock": foot_lock, "lock_root_xz": lock_root_xz}
-            ident_np, _expr_mx, rots_mx, trs_mx, _ = self._build_params(rig_spec)
+            rig_spec = {
+                "avatar_id": "source",
+                "foot_lock": foot_lock,
+                "lock_root_xz": lock_root_xz,
+                "expr_scale": expr_scale,
+                "gaze_scale": gaze_scale,
+                "semantic_expr": sem_expr,
+            }
+            ident_np, expr_mx, rots_mx, trs_mx, _ = self._build_params(rig_spec)
             id_1 = mx.array(ident_np, dtype=mx.float32)
             j_bind = self.body.joint_positions_bind_pose(id_1)
             j_bind_b = mx.broadcast_to(j_bind[None, :, :], (self.num_frames, self.body.num_joints, 3))
             tfs = self.body.joint_transforms_world(j_bind_b, rots_mx, trs_mx)
-            mx.eval(tfs, j_bind)
+            mx.eval(tfs, j_bind, expr_mx)
             tfs_np = np.asarray(tfs, dtype=np.float32)
             jb_np = np.asarray(j_bind, dtype=np.float32)
-            if len(self._gs_tfs_cache) >= 4:
+            expr_np = np.asarray(expr_mx, dtype=np.float32)
+            if len(self._gs_tfs_cache) >= 6:
                 self._gs_tfs_cache.clear()
-            self._gs_tfs_cache[tfs_key] = (tfs_np, jb_np)
+            self._gs_tfs_cache[tfs_key] = (tfs_np, jb_np, expr_np)
         else:
-            tfs_np, jb_np = cached_tfs
+            tfs_np, jb_np, expr_np = cached_tfs
 
         fi = int(spec.get("frame", 0)) % self.num_frames
         w = max(128, min(1440, int(spec.get("width", 960))))
@@ -706,6 +722,9 @@ class GNMStudioEngine:
             floor_y=self._last_floor_y,
             lock_root_xz=lock_root_xz,
             draw_floor_grid=bool(spec.get("draw_floor_grid", True)),
+            expr_383=expr_np[fi] if show_face else None,
+            eye_gaze_scale=gaze_scale,
+            enable_face_expr=show_face,
         )
         buf = io.BytesIO()
         Image.fromarray(img_u8, mode="RGB").save(buf, format="JPEG", quality=92)

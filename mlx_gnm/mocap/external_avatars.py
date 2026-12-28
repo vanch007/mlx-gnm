@@ -277,12 +277,14 @@ class ExternalAvatarStore:
                 elif line == "end_header":
                     break
         sh_deg = {0: 0, 9: 1, 24: 2, 45: 3}.get(f_rest, 0)
+        has_face_rig = path.with_suffix(".face_rig.npz").is_file()
         return {
             "rig_profile": f"3DGS · SH{sh_deg} MLX",
             "joint_count": 22,
-            "morph_target_count": 0,
+            "morph_target_count": 383 if has_face_rig else 0,
             "splat_count": count,
             "sh_degree": sh_deg,
+            "has_face_rig": has_face_rig,
             "has_arkit_morphs": False,
             "is_vrm": False,
             "file_mb": round(path.stat().st_size / (1024.0 * 1024.0), 2),
@@ -481,6 +483,8 @@ class ExternalAvatarStore:
             if not fp:
                 raise FileNotFoundError(f"未找到模型: {avatar_id}")
             fp.unlink(missing_ok=True)
+            if avatar_id.startswith("gs_"):
+                fp.with_suffix(".face_rig.npz").unlink(missing_ok=True)
             tp = self.get_thumb_path(avatar_id)
             if tp:
                 tp.unlink(missing_ok=True)

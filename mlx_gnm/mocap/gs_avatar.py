@@ -604,6 +604,92 @@ def _rotate_sh1_mx(sh: mx.array, q_r: mx.array) -> mx.array:
     return mx.concatenate([sh0, sh1_rot, sh[:, 4:, :]], axis=1)
 
 
+def extract_eye_gaze_rotations(
+    gnm_world_tfs: np.ndarray,
+    head_idx: int,
+    left_eye_idx: int,
+    right_eye_idx: int,
+    gaze_scale: float = 1.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Extract physiological local left/right eyeball gaze rotations `(3, 3)` relative to head."""
+    eye_i = np.eye(3, dtype=np.float32)
+    if (
+        abs(gaze_scale) < 1e-4
+        or head_idx < 0
+        or left_eye_idx < 0
+        or right_eye_idx < 0
+        or max(head_idx, left_eye_idx, right_eye_idx) >= gnm_world_tfs.shape[0]
+    ):
+        return eye_i, eye_i
+
+    R_h = gnm_world_tfs[head_idx, :3, :3].astype(np.float64)
+    out = []
+    for ei in (left_eye_idx, right_eye_idx):
+        R_rel = R_h.T @ gnm_world_tfs[ei, :3, :3].astype(np.float64)
+        # Extract pitch (X) and yaw (Y), discard torsional roll (Z), clamp to human anatomical range
+        yaw = math.atan2(R_rel[0, 2], max(1e-6, R_rel[2, 2]))
+        pitch = math.atan2(-R_rel[1, 2], math.hypot(R_rel[0, 2], R_rel[2, 2]))
+        yaw = float(np.clip(yaw * gaze_scale, -math.radians(22.0), math.radians(22.0)))
+        pitch = float(np.clip(pitch * gaze_scale, -math.radians(14.0), math.radians(14.0)))
+        cy, sy = math.cos(yaw), math.sin(yaw)
+        cp, sp = math.cos(pitch), math.sin(pitch)
+        Ry = np.array([[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]], dtype=np.float32)
+        Rx = np.array([[1.0, 0.0, 0.0], [0.0, cp, -sp], [0.0, sp, cp]], dtype=np.float32)
+        out.append((Ry @ Rx).astype(np.float32))
+    return out[0], out[1]
+
+
+@mx.compile
+def apply_face_expr_mlx(
+    xyz_body_bind: mx.array,
+    op_body_bind: mx.array,
+    ext_xyz_bind: mx.array,
+    ext_op_bind: mx.array,
+    ext_is_lid: mx.array,
+    ext_is_oral: mx.array,
+    expr_basis_flat: mx.array,
+    non_eye_splat_idx: mx.array,
+    non_eye_v_idx: mx.array,
+    non_eye_v_w: mx.array,
+    non_eye_w_expr: mx.array,
+    eye_l_splat_idx: mx.array,
+    eye_l_rel0: mx.array,
+    eye_r_splat_idx: mx.array,
+    eye_r_rel0: mx.array,
+    ext_v_idx: mx.array,
+    ext_v_w: mx.array,
+    lip_probe_idx: mx.array,
+    expr_383: mx.array,
+    R_eye_l: mx.array,
+    R_eye_r: mx.array,
+) -> tuple[mx.array, mx.array]:
+    """Compiled Pure-MLX 383-dim GNM Head facial expression + eyeball gaze + dynamic lid/oral gate."""
+    # Single compact GEMV: (383,) @ (383, V_active*3) -> (V_active, 3) (< 0.25 ms on Apple Silicon!)
+    dv = mx.matmul(expr_383, expr_basis_flat).reshape(-1, 3)
+
+    # Split-aware face skin deformation (upper/lower lips & upper/lower eyelids move independently)
+    df_skin = mx.sum(dv[non_eye_v_idx] * non_eye_v_w[:, :, None], axis=1) * non_eye_w_expr
+    df_el = mx.matmul(eye_l_rel0, R_eye_l.T) - eye_l_rel0
+    df_er = mx.matmul(eye_r_rel0, R_eye_r.T) - eye_r_rel0
+
+    xyz_body = xyz_body_bind.at[non_eye_splat_idx].add(df_skin)
+    xyz_body = xyz_body.at[eye_l_splat_idx].add(df_el)
+    xyz_body = xyz_body.at[eye_r_splat_idx].add(df_er)
+
+    # Extra recessed eyelid blink curtain & oral cavity (teeth, gums, tongue, dark mouth sock)
+    df_ext = mx.sum(dv[ext_v_idx] * ext_v_w[:, :, None], axis=1)
+    blink_gate = mx.clip((-df_ext[:, 1] - 0.0018) / 0.0040, 0.0, 1.0)
+    z_zeros = mx.zeros_like(blink_gate)
+    z_push = mx.stack([z_zeros, z_zeros, 0.0028 * blink_gate * ext_is_lid], axis=-1)
+    ext_xyz = ext_xyz_bind + df_ext + z_push
+
+    lip_sep = dv[lip_probe_idx[0], 1] - dv[lip_probe_idx[1], 1]
+    oral_gate = mx.clip((lip_sep - 0.0005) / 0.0020, 0.0, 1.0)
+    ext_op = ext_op_bind * (ext_is_lid * blink_gate + ext_is_oral * oral_gate)
+
+    return mx.concatenate([xyz_body, ext_xyz], axis=0), mx.concatenate([op_body_bind, ext_op], axis=0)
+
+
 @mx.compile
 def deform_gaussians_dqs_mlx(
     xyz_bind: mx.array,
@@ -689,22 +775,33 @@ class PureMLXAnimatable3DGS:
         seed: int = 42,
     ) -> None:
         _ensure_openpersongs_importable()
-        from openpersongs_mlx.ply_io import load_gaussian_scene
+        from openpersongs_mlx.ply_io import SH_C0, GaussianScene, load_gaussian_scene
         from openpersongs_mlx.rasterizer_mlx import MLXGaussianBuffers
 
         t0 = time.perf_counter()
         self.ply_path = Path(ply_path)
-        scene = load_gaussian_scene(self.ply_path, check=False)
+        self._gnm_head_idx = gnm_joint_names.index("head") if "head" in gnm_joint_names else -1
+        self._gnm_left_eye_idx = gnm_joint_names.index("left_eye") if "left_eye" in gnm_joint_names else -1
+        self._gnm_right_eye_idx = gnm_joint_names.index("right_eye") if "right_eye" in gnm_joint_names else -1
 
-        # Optional deterministic stride/subsample for interactive 30–60 FPS Studio rendering
-        if max_splats > 0 and scene.count > max_splats:
+        scene = load_gaussian_scene(self.ply_path, check=False)
+        face_rig_path = self.ply_path.with_suffix(".face_rig.npz")
+        face_rig_data: dict[str, np.ndarray] | None = None
+        if face_rig_path.is_file():
+            try:
+                with np.load(face_rig_path, allow_pickle=False) as fr_npz:
+                    if int(fr_npz["ply_count"]) == scene.count:
+                        face_rig_data = {k: np.asarray(fr_npz[k]) for k in fr_npz.files}
+            except Exception:
+                face_rig_data = None
+
+        # Optional deterministic stride/subsample (skipped when exact-index companion face_rig matches!)
+        if face_rig_data is None and max_splats > 0 and scene.count > max_splats:
             rng = np.random.default_rng(seed)
             keep = np.sort(rng.choice(scene.count, size=max_splats, replace=False))
-            # Slightly inflate splat disk scale by sqrt(N_orig / N_keep) to preserve watertight surface coverage!
             area_boost = math.sqrt(float(scene.count) / float(max_splats))
             scale_adj = scene.scale[keep].copy()
             scale_adj[:, :2] *= min(1.45, area_boost)
-            from openpersongs_mlx.ply_io import GaussianScene
             scene = GaussianScene(
                 xyz=scene.xyz[keep].copy(),
                 rot=scene.rot[keep].copy(),
@@ -720,6 +817,91 @@ class PureMLXAnimatable3DGS:
         scene.xyz = xyz_g
         self.rig = rig
         skin_idx, skin_w = compute_gs_skinning_weights(xyz_g, rig)
+
+        self.has_face_rig = False
+        self._fr_body_count = int(scene.count)
+        if face_rig_data is not None:
+            ext_xyz = np.asarray(face_rig_data["extra_xyz"], dtype=np.float32)
+            ext_rot = np.asarray(face_rig_data["extra_rot"], dtype=np.float32)
+            ext_scale = np.asarray(face_rig_data["extra_scale"], dtype=np.float32)
+            ext_op = np.asarray(face_rig_data["extra_opacity"], dtype=np.float32)
+            ext_rgb = np.asarray(face_rig_data["extra_rgb"], dtype=np.float32)
+            n_ext = int(ext_xyz.shape[0])
+
+            sh_dc_ext = ((ext_rgb - 0.5) / SH_C0).astype(np.float32)
+            sh_rest_ext = (
+                np.zeros((n_ext, scene.sh_rest.shape[1], 3), dtype=np.float32)
+                if scene.sh_rest is not None
+                else None
+            )
+            scene = GaussianScene(
+                xyz=np.concatenate([scene.xyz, ext_xyz], axis=0),
+                rot=np.concatenate([scene.rot, ext_rot], axis=0),
+                scale=np.concatenate([scene.scale, ext_scale], axis=0),
+                opacity=np.concatenate([scene.opacity, ext_op], axis=0),
+                sh_dc=np.concatenate([scene.sh_dc, sh_dc_ext], axis=0),
+                sh_rest=np.concatenate([scene.sh_rest, sh_rest_ext], axis=0) if sh_rest_ext is not None else None,
+                degree=scene.degree,
+                name=scene.name,
+            )
+            # Attach all extra oral/eyelid splats strictly to bone 5 (head)
+            ext_sidx = np.full((n_ext, 4), 5, dtype=np.int32)
+            ext_sw = np.zeros((n_ext, 4), dtype=np.float32)
+            ext_sw[:, 0] = 1.0
+            skin_idx = np.concatenate([skin_idx, ext_sidx], axis=0)
+            skin_w = np.concatenate([skin_w, ext_sw], axis=0)
+
+            # Preload compact GPU face deformation buffers
+            f_idx = np.asarray(face_rig_data["face_splat_idx"], dtype=np.int32)
+            f_vidx = np.asarray(face_rig_data["face_v_idx"], dtype=np.int32)
+            f_vw = np.asarray(face_rig_data["face_v_w"], dtype=np.float32)
+            f_wexpr = np.asarray(face_rig_data["face_w_expr"], dtype=np.float32)
+            f_eye = np.asarray(face_rig_data["face_eye_tag"], dtype=np.int8)
+            eye_ctrs = np.asarray(face_rig_data["eye_centers"], dtype=np.float32)
+
+            m_skin = f_eye == 0
+            m_el = f_eye == 1
+            m_er = f_eye == 2
+            el_idx = f_idx[m_el] if m_el.any() else np.zeros((1,), dtype=np.int32)
+            er_idx = f_idx[m_er] if m_er.any() else np.zeros((1,), dtype=np.int32)
+            el_rel = (xyz_g[el_idx] - eye_ctrs[0:1]) if m_el.any() else np.zeros((1, 3), dtype=np.float32)
+            er_rel = (xyz_g[er_idx] - eye_ctrs[1:2]) if m_er.any() else np.zeros((1, 3), dtype=np.float32)
+
+            ext_kind = (
+                np.asarray(face_rig_data["extra_kind"], dtype=np.int8)
+                if "extra_kind" in face_rig_data
+                else np.zeros((n_ext,), dtype=np.int8)
+            )
+            lip_probe = (
+                np.asarray(face_rig_data["lip_probe_idx"], dtype=np.int32)
+                if "lip_probe_idx" in face_rig_data
+                else np.array([0, 0], dtype=np.int32)
+            )
+            b_flat = np.asarray(face_rig_data["expr_basis_gs"], dtype=np.float32).reshape(383, -1)
+
+            self._fr_xyz_body_mx = mx.array(np.ascontiguousarray(xyz_g, dtype=np.float32))
+            self._fr_op_body_mx = mx.array(np.ascontiguousarray(scene.opacity[: self._fr_body_count], dtype=np.float32))
+            self._fr_ext_xyz_mx = mx.array(np.ascontiguousarray(ext_xyz, dtype=np.float32))
+            self._fr_ext_op_mx = mx.array(np.ascontiguousarray(ext_op, dtype=np.float32))
+            self._fr_ext_is_lid_mx = mx.array((ext_kind == 1).astype(np.float32))
+            self._fr_ext_is_oral_mx = mx.array((ext_kind == 0).astype(np.float32))
+            self._fr_basis_flat_mx = mx.array(np.ascontiguousarray(b_flat, dtype=np.float32))
+            self._fr_skin_idx_mx = mx.array(np.ascontiguousarray(f_idx[m_skin], dtype=np.int32))
+            self._fr_skin_vidx_mx = mx.array(np.ascontiguousarray(f_vidx[m_skin], dtype=np.int32))
+            self._fr_skin_vw_mx = mx.array(np.ascontiguousarray(f_vw[m_skin], dtype=np.float32))
+            self._fr_skin_wexpr_mx = mx.array(np.ascontiguousarray(f_wexpr[m_skin, None], dtype=np.float32))
+            self._fr_el_idx_mx = mx.array(np.ascontiguousarray(el_idx, dtype=np.int32))
+            self._fr_el_rel_mx = mx.array(np.ascontiguousarray(el_rel, dtype=np.float32))
+            self._fr_er_idx_mx = mx.array(np.ascontiguousarray(er_idx, dtype=np.int32))
+            self._fr_er_rel_mx = mx.array(np.ascontiguousarray(er_rel, dtype=np.float32))
+            self._fr_ext_vidx_mx = mx.array(np.ascontiguousarray(face_rig_data["extra_v_idx"], dtype=np.int32))
+            self._fr_ext_vw_mx = mx.array(np.ascontiguousarray(face_rig_data["extra_v_w"], dtype=np.float32))
+            self._fr_lip_probe_mx = mx.array(np.ascontiguousarray(lip_probe, dtype=np.int32))
+            mx.eval(
+                self._fr_xyz_body_mx, self._fr_op_body_mx, self._fr_ext_xyz_mx, self._fr_ext_op_mx,
+                self._fr_basis_flat_mx, self._fr_skin_idx_mx, self._fr_skin_vidx_mx, self._fr_ext_vidx_mx,
+            )
+            self.has_face_rig = True
 
         base_buf = MLXGaussianBuffers.from_scene(scene)
         self.base_buf = base_buf
@@ -744,8 +926,11 @@ class PureMLXAnimatable3DGS:
         floor_y: float = 0.0,
         lock_root_xz: bool = False,
         draw_floor_grid: bool = True,
+        expr_383: np.ndarray | None = None,
+        eye_gaze_scale: float = 1.0,
+        enable_face_expr: bool = True,
     ) -> tuple[np.ndarray, dict[str, Any]]:
-        """Deform 3DGS on MLX GPU via DQS and render via Metal tile rasterizer -> uint8 RGB [H, W, 3]."""
+        """Deform 3DGS on MLX GPU (383D GNM Face + DQS Body) and render via Metal tile rasterizer."""
         from openpersongs_mlx.rasterizer_mlx import MLXGaussianBuffers, render_mlx
 
         t0 = time.perf_counter()
@@ -759,8 +944,49 @@ class PureMLXAnimatable3DGS:
             lock_root_xz=lock_root_xz,
         )
         t_dqs0 = time.perf_counter()
+        if self.has_face_rig:
+            if enable_face_expr and expr_383 is not None:
+                e_vec = np.asarray(expr_383, dtype=np.float32).reshape(383)
+                R_el, R_er = extract_eye_gaze_rotations(
+                    gnm_world_tfs,
+                    self._gnm_head_idx,
+                    self._gnm_left_eye_idx,
+                    self._gnm_right_eye_idx,
+                    gaze_scale=eye_gaze_scale,
+                )
+            else:
+                e_vec = np.zeros((383,), dtype=np.float32)
+                R_el = np.eye(3, dtype=np.float32)
+                R_er = np.eye(3, dtype=np.float32)
+            xyz_in, op_in = apply_face_expr_mlx(
+                self._fr_xyz_body_mx,
+                self._fr_op_body_mx,
+                self._fr_ext_xyz_mx,
+                self._fr_ext_op_mx,
+                self._fr_ext_is_lid_mx,
+                self._fr_ext_is_oral_mx,
+                self._fr_basis_flat_mx,
+                self._fr_skin_idx_mx,
+                self._fr_skin_vidx_mx,
+                self._fr_skin_vw_mx,
+                self._fr_skin_wexpr_mx,
+                self._fr_el_idx_mx,
+                self._fr_el_rel_mx,
+                self._fr_er_idx_mx,
+                self._fr_er_rel_mx,
+                self._fr_ext_vidx_mx,
+                self._fr_ext_vw_mx,
+                self._fr_lip_probe_mx,
+                mx.array(e_vec),
+                mx.array(R_el),
+                mx.array(R_er),
+            )
+        else:
+            xyz_in = self.base_buf.xyz
+            op_in = self.base_buf.opacity
+
         xyz_a, rot_a, sh_a = deform_gaussians_dqs_mlx(
-            self.base_buf.xyz,
+            xyz_in,
             self.base_buf.rot,
             self.base_buf.sh,
             self.skin_idx_mx,
@@ -772,7 +998,7 @@ class PureMLXAnimatable3DGS:
             xyz=xyz_a,
             rot=rot_a,
             scale=self.base_buf.scale,
-            opacity=self.base_buf.opacity,
+            opacity=op_in,
             sh=sh_a,
             degree=self.base_buf.degree,
             count=self.base_buf.count,
@@ -798,6 +1024,7 @@ class PureMLXAnimatable3DGS:
             "gpu_ms": round(dqs_rast_ms, 2),
             "splats": self.base_buf.count,
             "sh_degree": self.base_buf.degree,
+            "has_face_rig": bool(self.has_face_rig),
             "head_pos": [round(float(x), 4) for x in anim_pos[5]],
         }
         return img_u8, meta
