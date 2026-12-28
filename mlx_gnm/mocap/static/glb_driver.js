@@ -176,6 +176,7 @@
     let lookdevCtrl = null;      // optional GNMSkinLookdev controller (SSS + dynamic wrinkle maps)
     let physicsCtrl = null;      // optional secondary twist + cloth spring physics controller
     let vrmSpringCtrl = null;    // optional universal VRM 0.x/1.0 SpringBone hair/skirt physics controller
+    let vrmEyeLimits = null;     // optional VRM 1.0 lookAt max eye yaw/pitch radians (prevents flat anime iris clipping!)
     let arkitNameToIdx = null;   // cached ARKit name -> channel index for zero-GC wrinkle updates
     let motionRig = null;        // parsed `/api/motion_rig` payload
     let lastHeadPos = new THREE.Vector3(0, 1.48, 0);
@@ -215,6 +216,7 @@
       lookdevCtrl = null;
       physicsCtrl = null;
       vrmSpringCtrl = null;
+      vrmEyeLimits = null;
       rigBindDone = false;
       activeModelUrl = null;
     }
@@ -549,6 +551,14 @@
       vrmSpringCtrl = (window.GNMVrmSpringBone && window.GNMVrmSpringBone.createSpringBoneController)
         ? window.GNMVrmSpringBone.createSpringBoneController(gltf, modelPivot)
         : null;
+      const la = gltf.parser && gltf.parser.json && gltf.parser.json.extensions && gltf.parser.json.extensions.VRMC_vrm && gltf.parser.json.extensions.VRMC_vrm.lookAt;
+      if (la) {
+        const yawDeg = Math.max(4, Math.min(18, Number((la.rangeMapHorizontalOuter && la.rangeMapHorizontalOuter.outputScale) || 8)));
+        const pitchDeg = Math.max(3, Math.min(14, Number((la.rangeMapVerticalDown && la.rangeMapVerticalDown.outputScale) || 6)));
+        vrmEyeLimits = { yaw: yawDeg * Math.PI / 180, pitch: pitchDeg * Math.PI / 180 };
+      } else {
+        vrmEyeLimits = null;
+      }
       collectMaterialsAndMorphs(gltf.scene);
       if (motionRig) bindToMotionRig();
       return {
@@ -609,6 +619,14 @@
           ent.bone.parent.updateWorldMatrix(true, false);
           ent.bone.parent.getWorldQuaternion(_qParent);
           _qC.copy(_qParent).invert().multiply(_qB).normalize();
+          if (vrmEyeLimits && (ent.gnmName === 'left_eye' || ent.gnmName === 'right_eye')) {
+            // Clamp flat/curved anime iris bones cleanly within VRM 1.0 lookAt yaw/pitch bounds
+            const eu = new THREE.Euler().setFromQuaternion(_qC, 'YXZ');
+            eu.y = Math.max(-vrmEyeLimits.yaw, Math.min(vrmEyeLimits.yaw, eu.y));
+            eu.x = Math.max(-vrmEyeLimits.pitch, Math.min(vrmEyeLimits.pitch, eu.x));
+            eu.z = 0;
+            _qC.setFromEuler(eu);
+          }
           ent.bone.quaternion.copy(_qC);
         } else {
           ent.bone.quaternion.copy(_qB).normalize();

@@ -202,3 +202,78 @@ def test_inspect_vrm1_springbone_and_expressions_metadata(tmp_path: Path) -> Non
     assert info["has_vrm_expressions"] is True
     assert info["spring_bone_count"] == 1
     assert info["morph_target_count"] == 4
+
+
+def test_upgrade_vrm_to_arkit51_synthesizes_51_sparse_morphs(tmp_path: Path) -> None:
+    import sys
+
+    tools_dir = str(Path(__file__).resolve().parents[1] / "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    from upgrade_vrm_arkit51 import _write_glb, upgrade_vrm_to_arkit51
+
+    # Build a minimal valid synthetic VRM 1.0 with Face (32 verts) + 15 coarse morph targets
+    rng = np.random.default_rng(7)
+    pos = np.column_stack([
+        rng.uniform(-0.06, 0.06, 32),
+        rng.uniform(1.42, 1.54, 32),
+        rng.uniform(0.06, 0.11, 32),
+    ]).astype(np.float32)
+    pos[0] = [0.0, 1.450, 0.105]   # upper lip sample
+    pos[1] = [0.0, 1.442, 0.105]   # lower lip sample
+    pos[2] = [0.038, 1.500, 0.090]  # left eye sample
+    pos[3] = [-0.038, 1.500, 0.090]  # right eye sample
+
+    orig_names = ["aa", "angry", "blink", "blinkLeft", "blinkRight", "ee", "happy", "ih", "laugh", "oh", "ou", "relaxed", "sad", "smile", "surprised"]
+    bin_data = bytearray(pos.tobytes())
+    bvs = [{"buffer": 0, "byteOffset": 0, "byteLength": len(bin_data)}]
+    accs = [{
+        "bufferView": 0, "componentType": 5126, "count": 32, "type": "VEC3",
+        "min": pos.min(axis=0).tolist(), "max": pos.max(axis=0).tolist(),
+    }]
+    targets = []
+    for nm in orig_names:
+        dp = np.zeros_like(pos)
+        if nm == "aa":
+            dp[0, 1] = +0.004
+            dp[1, 1] = -0.010
+        elif nm == "blinkLeft":
+            dp[2, 1] = -0.015
+        elif nm == "blinkRight":
+            dp[3, 1] = -0.015
+        else:
+            dp[:, 1] = 0.003
+        off = len(bin_data)
+        bin_data += dp.tobytes()
+        bvs.append({"buffer": 0, "byteOffset": off, "byteLength": len(dp.tobytes())})
+        accs.append({
+            "bufferView": len(bvs) - 1, "componentType": 5126, "count": 32, "type": "VEC3",
+            "min": dp.min(axis=0).tolist(), "max": dp.max(axis=0).tolist(),
+        })
+        targets.append({"POSITION": len(accs) - 1})
+
+    gltf = {
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": len(bin_data)}],
+        "bufferViews": bvs,
+        "accessors": accs,
+        "nodes": [{"name": "Face", "mesh": 0}],
+        "meshes": [{"name": "Face", "extras": {"targetNames": orig_names}, "primitives": [{"attributes": {"POSITION": 0}, "targets": targets}]}],
+        "extensions": {"VRMC_vrm": {"expressions": {"preset": {}}}},
+    }
+    in_vrm = tmp_path / "mini_vrm1.vrm"
+    out_vrm = tmp_path / "mini_vrm1_51.vrm"
+    _write_glb(in_vrm, gltf, bin_data)
+
+    res = upgrade_vrm_to_arkit51(in_vrm, out_vrm)
+    assert res["active_51"] >= 45
+    info = inspect_glb_metadata(out_vrm)
+    assert info["morph_target_count"] == 51
+    assert info["has_arkit_morphs"] is True
+    assert info["has_vrm_expressions"] is True
+    # Regression guard: Three.js r134 GLTFLoader requires every morph accessor to define bufferView or sparse
+    from upgrade_vrm_arkit51 import _read_glb
+    g_out, _ = _read_glb(out_vrm)
+    for tgt in g_out["meshes"][0]["primitives"][0]["targets"]:
+        acc = g_out["accessors"][tgt["POSITION"]]
+        assert "bufferView" in acc or "sparse" in acc
