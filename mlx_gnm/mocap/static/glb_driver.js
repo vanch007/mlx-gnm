@@ -119,24 +119,30 @@
     return q;
   }
 
-  // VRM / AliciaSolid morph target fallbacks mapped from ARKit-51 channels
+  // VRM 0.x / 1.0 morph target fallbacks mapped from ARKit-51 channels
   const VRM_MORPH_ALIASES = {
-    eyeBlinkLeft: ['fcl_eye_close_l', 'blink_l', 'eye_close_l'],
-    eyeBlinkRight: ['fcl_eye_close_r', 'blink_r', 'eye_close_r'],
-    eyeWideLeft: ['fcl_eye_surprised'],
-    eyeWideRight: ['fcl_eye_surprised'],
-    jawOpen: ['fcl_mth_a', 'a', 'mouth_a'],
-    mouthFunnel: ['fcl_mth_o', 'o', 'mouth_o'],
-    mouthPucker: ['fcl_mth_u', 'u', 'mouth_u'],
-    mouthSmileLeft: ['fcl_mth_fun', 'fcl_mth_joy', 'joy', 'smile'],
-    mouthSmileRight: ['fcl_mth_fun', 'fcl_mth_joy', 'joy', 'smile'],
-    mouthFrownLeft: ['fcl_mth_sorrow', 'sorrow'],
-    mouthFrownRight: ['fcl_mth_sorrow', 'sorrow'],
-    browDownLeft: ['fcl_brw_angry', 'angry'],
-    browDownRight: ['fcl_brw_angry', 'angry'],
-    browInnerUp: ['fcl_brw_sorrow', 'sorrow'],
-    browOuterUpLeft: ['fcl_brw_surprised', 'surprised'],
-    browOuterUpRight: ['fcl_brw_surprised', 'surprised'],
+    eyeBlinkLeft: ['blinkleft', 'fcl_eye_close_l', 'blink_l', 'eye_close_l', 'blink'],
+    eyeBlinkRight: ['blinkright', 'fcl_eye_close_r', 'blink_r', 'eye_close_r', 'blink'],
+    eyeWideLeft: ['surprised', 'fcl_eye_surprised'],
+    eyeWideRight: ['surprised', 'fcl_eye_surprised'],
+    eyeSquintLeft: ['relaxed', 'fcl_eye_joy'],
+    eyeSquintRight: ['relaxed', 'fcl_eye_joy'],
+    jawOpen: ['aa', 'fcl_mth_a', 'a', 'mouth_a'],
+    mouthFunnel: ['oh', 'fcl_mth_o', 'o', 'mouth_o'],
+    mouthPucker: ['ou', 'fcl_mth_u', 'u', 'mouth_u'],
+    mouthStretchLeft: ['ee', 'fcl_mth_e', 'e', 'mouth_e'],
+    mouthStretchRight: ['ee', 'fcl_mth_e', 'e', 'mouth_e'],
+    mouthDimpleLeft: ['ih', 'fcl_mth_i', 'i', 'mouth_i'],
+    mouthDimpleRight: ['ih', 'fcl_mth_i', 'i', 'mouth_i'],
+    mouthSmileLeft: ['smile', 'happy', 'laugh', 'fcl_mth_fun', 'fcl_mth_joy', 'joy'],
+    mouthSmileRight: ['smile', 'happy', 'laugh', 'fcl_mth_fun', 'fcl_mth_joy', 'joy'],
+    mouthFrownLeft: ['sad', 'fcl_mth_sorrow', 'sorrow'],
+    mouthFrownRight: ['sad', 'fcl_mth_sorrow', 'sorrow'],
+    browDownLeft: ['angry', 'fcl_brw_angry'],
+    browDownRight: ['angry', 'fcl_brw_angry'],
+    browInnerUp: ['sad', 'fcl_brw_sorrow', 'sorrow'],
+    browOuterUpLeft: ['surprised', 'fcl_brw_surprised'],
+    browOuterUpRight: ['surprised', 'fcl_brw_surprised'],
   };
 
   function normBoneName(s) {
@@ -169,6 +175,7 @@
     let morphTargets = [];       // { mesh, map: { arkitName -> [idx, ...] }, fallbackBlink: [idx,...] }
     let lookdevCtrl = null;      // optional GNMSkinLookdev controller (SSS + dynamic wrinkle maps)
     let physicsCtrl = null;      // optional secondary twist + cloth spring physics controller
+    let vrmSpringCtrl = null;    // optional universal VRM 0.x/1.0 SpringBone hair/skirt physics controller
     let arkitNameToIdx = null;   // cached ARKit name -> channel index for zero-GC wrinkle updates
     let motionRig = null;        // parsed `/api/motion_rig` payload
     let lastHeadPos = new THREE.Vector3(0, 1.48, 0);
@@ -207,6 +214,7 @@
       morphTargets = [];
       lookdevCtrl = null;
       physicsCtrl = null;
+      vrmSpringCtrl = null;
       rigBindDone = false;
       activeModelUrl = null;
     }
@@ -235,7 +243,18 @@
 
       // 1. Prefer VRM 0.x / 1.0 humanoid metadata when present (exact glTF node index!)
       const json = gltf.parser && gltf.parser.json;
-      const vrmExt = json && json.extensions && (json.extensions.VRM || json.extensions.VRMC_vrm);
+      const isVrm1 = Boolean(json && json.extensions && json.extensions.VRMC_vrm);
+      const vrmExt = json && json.extensions && (json.extensions.VRMC_vrm || json.extensions.VRM);
+      const mapVrmBoneKey = (k) => {
+        // VRM 1.0 uses (Metacarpal, Proximal, Distal) for thumb instead of VRM 0.x (Proximal, Intermediate, Distal)
+        if (isVrm1) {
+          if (k === 'leftThumbMetacarpal') return 'left_hand_thumb_1';
+          if (k === 'leftThumbProximal') return 'left_hand_thumb_2';
+          if (k === 'rightThumbMetacarpal') return 'right_hand_thumb_1';
+          if (k === 'rightThumbProximal') return 'right_hand_thumb_2';
+        }
+        return VRM_TO_GNM[k];
+      };
       if (vrmExt && vrmExt.humanoid && vrmExt.humanoid.humanBones) {
         const hb = vrmExt.humanoid.humanBones;
         const resolveNode = (nodeIdx) => {
@@ -246,7 +265,7 @@
         };
         if (Array.isArray(hb)) {
           for (const entry of hb) {
-            const gnmName = VRM_TO_GNM[entry.bone];
+            const gnmName = mapVrmBoneKey(entry.bone);
             if (gnmName && !map[gnmName]) {
               const obj = resolveNode(entry.node);
               if (obj) map[gnmName] = obj;
@@ -254,7 +273,7 @@
           }
         } else if (typeof hb === 'object') {
           for (const [k, v] of Object.entries(hb)) {
-            const gnmName = VRM_TO_GNM[k];
+            const gnmName = mapVrmBoneKey(k);
             if (gnmName && v && typeof v.node === 'number' && !map[gnmName]) {
               const obj = resolveNode(v.node);
               if (obj) map[gnmName] = obj;
@@ -527,9 +546,17 @@
       physicsCtrl = (window.GNMSkinLookdev && window.GNMSkinLookdev.createSecondaryPhysics)
         ? window.GNMSkinLookdev.createSecondaryPhysics(gltf.scene)
         : null;
+      vrmSpringCtrl = (window.GNMVrmSpringBone && window.GNMVrmSpringBone.createSpringBoneController)
+        ? window.GNMVrmSpringBone.createSpringBoneController(gltf, modelPivot)
+        : null;
       collectMaterialsAndMorphs(gltf.scene);
       if (motionRig) bindToMotionRig();
-      return { heightCm, mappedBones: Object.keys(boneMap).length, morphMeshes: morphTargets.length };
+      return {
+        heightCm,
+        mappedBones: Object.keys(boneMap).length,
+        morphMeshes: morphTargets.length,
+        springBones: vrmSpringCtrl ? vrmSpringCtrl.links.length : 0,
+      };
     }
 
     function setMotionRig(parsedRig) {
@@ -608,6 +635,11 @@
           rootGroup.position.y -= minFootY;
           rootGroup.updateMatrixWorld(true);
         }
+      }
+
+      // 3b. Step universal VRM 0.x / 1.0 SpringBone hair/skirt/sleeve Verlet physics in grounded world coords
+      if (vrmSpringCtrl && window.GNMVrmSpringBone && window.GNMVrmSpringBone.stepSpringBones) {
+        window.GNMVrmSpringBone.stepSpringBones(vrmSpringCtrl, f, motionRig.fps || 30);
       }
 
       if (boneMap.head) {

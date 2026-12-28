@@ -326,6 +326,8 @@
     if (isExt && a.rig_profile) tags.push(`<span class="proj-tag">${escapeHtml(a.rig_profile)}</span>`);
     if (isGs && a.has_face_rig) tags.push(`<span class="proj-tag" style="background:rgba(16,185,129,0.16);color:#10b981;">383D GNM Face</span>`);
     if (isExt && a.has_arkit_morphs) tags.push(`<span class="proj-tag">${tr('tag_arkit')}</span>`);
+    else if (isExt && a.has_vrm_expressions) tags.push(`<span class="proj-tag" style="background:rgba(236,72,153,0.14);color:#ec4899;">VRM 表情</span>`);
+    if (isExt && a.spring_bone_count > 0) tags.push(`<span class="proj-tag" style="background:rgba(14,165,233,0.14);color:#38bdf8;">SpringBone ${a.spring_bone_count}</span>`);
     if (!isExt && a.body_fitted) tags.push(`<span class="proj-tag">${tr('tag_body_fit')}</span>`);
     if (!isExt && a.face_rmse_px != null) tags.push(`<span class="proj-tag">${a.face_rmse_px} px</span>`);
 

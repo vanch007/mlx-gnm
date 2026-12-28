@@ -171,3 +171,34 @@ def test_external_avatar_store_upload_list_delete(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError):
         store.import_from_url("ftp://example.com/model.glb")
+
+
+def test_inspect_vrm1_springbone_and_expressions_metadata(tmp_path: Path) -> None:
+    gltf = {
+        "asset": {"version": "2.0"},
+        "nodes": [{"name": "Hips"}, {"name": "Hair0"}, {"name": "Hair1"}],
+        "skins": [{"joints": [0, 1, 2]}],
+        "meshes": [{"extras": {"targetNames": ["aa", "blinkLeft", "blinkRight", "happy"]}}],
+        "extensions": {
+            "VRMC_vrm": {
+                "expressions": {"preset": {"aa": {}, "blinkLeft": {}, "blinkRight": {}, "happy": {}, "angry": {}}}
+            },
+            "VRMC_springBone": {
+                "springs": [{"name": "Tail", "joints": [{"node": 1}, {"node": 2}]}],
+                "colliders": [{"node": 0, "shape": {"sphere": {"offset": [0, 0, 0], "radius": 0.1}}}],
+            },
+        },
+    }
+    jb = json.dumps(gltf).encode("utf-8")
+    pad = (-len(jb)) % 4
+    jb_padded = jb + b" " * pad
+    hdr = struct.pack("<III", 0x46546C67, 2, 20 + len(jb_padded))
+    chdr = struct.pack("<II", len(jb_padded), 0x4E4F534A)
+    vrm = tmp_path / "sample_vrm1.vrm"
+    vrm.write_bytes(hdr + chdr + jb_padded)
+    info = inspect_glb_metadata(vrm)
+    assert info["is_vrm"] is True
+    assert info["rig_profile"] == "VRM 二次元"
+    assert info["has_vrm_expressions"] is True
+    assert info["spring_bone_count"] == 1
+    assert info["morph_target_count"] == 4

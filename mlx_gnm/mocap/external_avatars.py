@@ -159,6 +159,14 @@ def inspect_glb_metadata(path: Path) -> dict[str, Any]:
         "joint_count": joint_count,
         "morph_target_count": int(max(max_morphs, len(morph_names))),
         "has_arkit_morphs": bool(has_arkit),
+        "has_vrm_expressions": bool(
+            len(((extensions.get("VRMC_vrm") or {}).get("expressions") or {}).get("preset") or {}) >= 4
+            or len((((extensions.get("VRM") or {}).get("blendShapeMaster") or {}).get("blendShapeGroups") or [])) >= 4
+        ),
+        "spring_bone_count": int(
+            len((extensions.get("VRMC_springBone") or {}).get("springs") or [])
+            or len((((extensions.get("VRM") or {}).get("secondaryAnimation") or {}).get("boneGroups") or []))
+        ),
         "is_vrm": bool("VRM" in extensions or "VRMC_vrm" in extensions),
         "file_mb": round(len(data) / (1024.0 * 1024.0), 2),
     }
