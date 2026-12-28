@@ -401,17 +401,10 @@
       anime_rina: [],
       anime_yura: [],
       anime_other: [],
-      gnm_main: [],
-      gnm_proj: [],
     };
     for (const a of avatarsList) {
       const g = inferGroup(a);
-      if (g === 'gnm') {
-        if (a.category === 'project') groups.gnm_proj.push(a);
-        else groups.gnm_main.push(a);
-      } else if (groups[g]) {
-        groups[g].push(a);
-      }
+      if (groups[g]) groups[g].push(a);
     }
     const curatedCount =
       groups.photoreal.length +
@@ -419,7 +412,6 @@
       groups.anime_rina.length +
       groups.anime_yura.length +
       groups.anime_other.length;
-    const gnmCount = groups.gnm_main.length + groups.gnm_proj.length;
 
     const pillDefs = [
       ['all', tr('cat_all'), curatedCount],
@@ -428,7 +420,6 @@
       ['anime_rina', tr('cat_rina'), groups.anime_rina.length],
       ['anime_yura', tr('cat_yura'), groups.anime_yura.length],
       ['anime_other', tr('cat_anime_other'), groups.anime_other.length],
-      ['gnm', tr('cat_gnm'), gnmCount],
     ].filter(([, , cnt]) => cnt > 0);
 
     if (!pillDefs.some(([k]) => k === activeCatFilter)) activeCatFilter = 'all';
@@ -454,17 +445,13 @@
     if (activeCatFilter === 'all' || activeCatFilter === 'anime_rina') pushSec(tr('sec_rina'), groups.anime_rina, false);
     if (activeCatFilter === 'all' || activeCatFilter === 'anime_yura') pushSec(tr('sec_yura'), groups.anime_yura, false);
     if (activeCatFilter === 'all' || activeCatFilter === 'anime_other') pushSec(tr('sec_anime_other'), groups.anime_other, false);
-    if (activeCatFilter === 'gnm') {
-      pushSec(tr('sec_builtin'), groups.gnm_main, true);
-      pushSec(tr('sec_projects'), groups.gnm_proj, false);
-    }
     secWrap.innerHTML = secBlocks.join('');
 
     const backBtn = $('av-back-source');
     if (backBtn) backBtn.style.display = (activeAvatarId() !== 'source') ? '' : 'none';
     $('av-count').textContent = curLang() === 'en'
-      ? `${curatedCount} curated 3D avatar(s) · ${gnmCount} GNM mesh`
-      : `精选 3D 角色 ${curatedCount} 个 · GNM 网格 ${gnmCount} 个`;
+      ? `${curatedCount} textured 3D avatar(s)`
+      : `共 ${curatedCount} 个带贴图精品 3D 角色`;
   }
 
   async function refreshAvatars() {
