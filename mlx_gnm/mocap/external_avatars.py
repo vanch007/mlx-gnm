@@ -26,69 +26,31 @@ THUMB_SCRIPT_PATH = Path(__file__).resolve().parents[2] / "tools" / "render_avat
 
 BUILTIN_EXTERNAL_SPECS: list[dict[str, str]] = [
     {
-        "id": "ext_michelle",
-        "name": "写实舞者 · Michelle",
-        "filename": "Michelle.glb",
-        "url": "https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/Michelle.glb",
-        "note": "Mixamo 写实贴图角色（含皮肤与服装贴图）",
-    },
-    {
-        "id": "ext_alicia",
-        "name": "二次元少女 · Alicia",
-        "filename": "AliciaSolid_vrm-0.51.vrm",
-        "url": "https://raw.githubusercontent.com/vrm-c/UniVRM/master/Tests/Models/Alicia_vrm-0.51/AliciaSolid_vrm-0.51.vrm",
-        "note": "UniVRM 官方二次元贴图角色（含 60 路表情）",
-    },
-    {
-        "id": "ext_soldier",
-        "name": "战术特工 · Soldier",
-        "filename": "Soldier.glb",
-        "url": "https://raw.githubusercontent.com/mrdoob/three.js/r134/examples/models/gltf/Soldier.glb",
-        "note": "Three.js 官方 PBR 贴图战术角色",
-    },
-    {
-        "id": "ext_hvgirl",
-        "name": "暗夜武姬 · HVGirl",
-        "filename": "HVGirl.glb",
-        "url": "https://raw.githubusercontent.com/BabylonJS/Assets/master/meshes/HVGirl.glb",
-        "note": "Babylon.js 官方风格化女性战斗角色",
-    },
-    {
-        "id": "ext_xbot",
-        "name": "未来机甲 · Xbot",
-        "filename": "Xbot.glb",
-        "url": "https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/Xbot.glb",
-        "note": "Three.js / Mixamo 科幻机甲人体模型",
-    },
-    {
-        "id": "ext_seedsan",
-        "name": "官方看板娘 · Seed-san",
-        "filename": "Seed-san.vrm",
-        "url": "https://raw.githubusercontent.com/vrm-c/vrm-specification/master/samples/Seed-san/vrm/Seed-san.vrm",
-        "note": "VRM Consortium 官方标准示例角色",
-    },
-    {
-        "id": "ext_vroid_a",
-        "name": "学院少女 · Avatar A",
-        "filename": "AvatarSample_A.vrm",
-        "url": "https://raw.githubusercontent.com/madjin/vrm-samples/master/vroid/stable/AvatarSample_A.vrm",
-        "note": "VRoid Studio CC0 官方稳定版少女",
-    },
-    {
         "id": "ext_vroid_b",
         "name": "元气萌妹 · Avatar B",
         "filename": "AvatarSample_B.vrm",
         "url": "https://raw.githubusercontent.com/madjin/vrm-samples/master/vroid/stable/AvatarSample_B.vrm",
-        "note": "VRoid Studio CC0 官方稳定版萌妹",
-    },
-    {
-        "id": "ext_vroid_c",
-        "name": "二次元少年 · Avatar C",
-        "filename": "AvatarSample_C.vrm",
-        "url": "https://raw.githubusercontent.com/madjin/vrm-samples/master/vroid/stable/AvatarSample_C.vrm",
-        "note": "VRoid Studio CC0 官方稳定版少年",
+        "note": "VRoid Studio CC0 官方高清二次元萌妹（125 骨 · 56 表情 · SpringBone 物理）",
     },
 ]
+
+
+def _infer_avatar_group(item: dict[str, Any]) -> str:
+    """Assign a clean UI display group for categorized character browsing."""
+    aid = str(item.get("id", "")).lower()
+    cat = str(item.get("category", "")).lower()
+    mode = str(item.get("render_mode", "")).lower()
+    if mode == "gs3d" or cat in ("gs3d", "humanoit"):
+        return "photoreal"
+    if aid.startswith("piko_mio"):
+        return "anime_mio"
+    if aid.startswith("piko_rina"):
+        return "anime_rina"
+    if aid.startswith("piko_yura"):
+        return "anime_yura"
+    if item.get("is_vrm") or "vrm" in str(item.get("rig_profile", "")).lower():
+        return "anime_other"
+    return "photoreal"
 
 _ARKIT_HINTS = {"jawOpen", "eyeBlinkLeft", "eyeBlinkRight", "mouthSmileLeft", "mouthSmileRight", "browInnerUp"}
 
@@ -350,7 +312,10 @@ class ExternalAvatarStore:
                 builtins.append(rec)
             else:
                 uploads.append(rec)
-        return gs_items + drops + uploads + builtins
+        all_items = gs_items + drops + uploads + builtins
+        for rec in all_items:
+            rec["group"] = _infer_avatar_group(rec)
+        return all_items
 
     def save_uploaded_glb(
         self,

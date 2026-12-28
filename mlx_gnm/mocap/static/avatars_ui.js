@@ -9,8 +9,21 @@
       tab_glb: '+ 导入 Humanoit / GLB',
       tab_photo: '+ 照片生成角色',
       sec_textured: '✨ 带贴图 3D 人物（Humanoit / GLB / VRM）',
-      sec_builtin: 'GNM 参数角色与照片建模',
-      sec_projects: '已导入项目角色互换',
+      sec_photoreal: '⚡ 写实数字人（Pure-MLX 3DGS / Humanoit）',
+      sec_mio: '🎀 百夜二次元 · Mio（51 表情 + SpringBone）',
+      sec_rina: '🎀 百夜二次元 · Rina（51 表情 + SpringBone）',
+      sec_yura: '🎀 百夜二次元 · Yura（51 表情 + SpringBone）',
+      sec_anime_other: '🌸 精选二次元 VRM',
+      sec_builtin: '🧊 GNM 原生参数网格',
+      sec_projects: '🎞 已导入视频体型互换（GNM 网格）',
+      cat_all: '全部精品',
+      cat_photoreal: '写实数字人',
+      cat_mio: 'Mio',
+      cat_rina: 'Rina',
+      cat_yura: 'Yura',
+      cat_anime_other: '其他 VRM',
+      cat_gnm: 'GNM 网格',
+      btn_back_source: '↩ 切回原视频网格',
       badge_active: '当前驱动',
       btn_use: '驱动当前动作',
       tag_source: '原视频',
@@ -53,8 +66,21 @@
       tab_glb: '+ Import Humanoit / GLB',
       tab_photo: '+ From 1 Photo',
       sec_textured: '✨ Textured 3D Characters (Humanoit / GLB / VRM)',
-      sec_builtin: 'GNM Parametric & Photo Avatars',
-      sec_projects: 'Cross-Project Personas',
+      sec_photoreal: '⚡ Photoreal Digital Humans (3DGS / Humanoit)',
+      sec_mio: '🎀 Hyakuya Anime · Mio (51 ARKit + SpringBone)',
+      sec_rina: '🎀 Hyakuya Anime · Rina (51 ARKit + SpringBone)',
+      sec_yura: '🎀 Hyakuya Anime · Yura (51 ARKit + SpringBone)',
+      sec_anime_other: '🌸 Featured Anime VRM',
+      sec_builtin: '🧊 GNM Parametric Mesh',
+      sec_projects: '🎞 Imported Video Body Swaps (GNM Mesh)',
+      cat_all: 'All Curated',
+      cat_photoreal: 'Photoreal',
+      cat_mio: 'Mio',
+      cat_rina: 'Rina',
+      cat_yura: 'Yura',
+      cat_anime_other: 'Other VRM',
+      cat_gnm: 'GNM Mesh',
+      btn_back_source: '↩ Source GNM Mesh',
       badge_active: 'Driving',
       btn_use: 'Use Character',
       tag_source: 'Source',
@@ -103,6 +129,7 @@
   }
 
   let avatarsList = [];
+  let activeCatFilter = 'all';
   let humanoitInfo = { dropDir: '', exportsDir: '', serverUrl: 'http://localhost:5848', online: false };
   let selectedPhoto = null;
   let photoUrl = null;
@@ -138,22 +165,12 @@
             <button class="imp-mode-btn" id="av-tab-photo"></button>
           </div>
 
-          <div id="av-pane-lib" style="display:flex;flex-direction:column;gap:14px;">
-            <div id="av-sec-ext-wrap">
-              <div style="font-size:11.5px;font-weight:700;color:var(--accent);margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;">
-                <span id="av-sec-textured"></span>
-                <span id="av-hum-status" style="font-weight:500;font-size:11px;color:var(--muted);"></span>
-              </div>
-              <div class="proj-list" id="av-list-ext"></div>
+          <div id="av-pane-lib" style="display:flex;flex-direction:column;gap:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div id="av-cat-pills" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+              <span id="av-hum-status" style="font-weight:500;font-size:11px;color:var(--muted);"></span>
             </div>
-            <div>
-              <div style="font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:8px;" id="av-sec-builtin"></div>
-              <div class="proj-list" id="av-list-main"></div>
-            </div>
-            <div>
-              <div style="font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:8px;" id="av-sec-proj"></div>
-              <div class="proj-list" id="av-list-proj"></div>
-            </div>
+            <div id="av-sections-wrap" style="display:flex;flex-direction:column;gap:14px;"></div>
           </div>
 
           <div id="av-pane-glb" style="display:none;flex-direction:column;gap:12px;">
@@ -225,6 +242,7 @@
         <div class="gnm-modal-foot">
           <span style="font-size:11px;color:var(--muted);" id="av-count"></span>
           <div style="display:flex;gap:8px;">
+            <button class="mini-btn" id="av-back-source" style="display:none;"></button>
             <button class="import-cta-btn" id="av-submit-glb" style="display:none;"></button>
             <button class="import-cta-btn" id="av-submit" style="display:none;"></button>
             <button class="mini-btn" id="av-close-foot"></button>
@@ -269,9 +287,7 @@
     $('av-tab-lib').textContent = tr('tab_lib');
     $('av-tab-glb').textContent = tr('tab_glb');
     $('av-tab-photo').textContent = tr('tab_photo');
-    $('av-sec-textured').textContent = tr('sec_textured');
-    $('av-sec-builtin').textContent = tr('sec_builtin');
-    $('av-sec-proj').textContent = tr('sec_projects');
+    $('av-back-source').textContent = tr('btn_back_source');
     $('av-dz-title').textContent = tr('dz_title');
     $('av-dz-hint').textContent = tr('dz_hint');
     $('av-glb-dz-title').textContent = tr('glb_dz_title');
@@ -363,19 +379,92 @@
     `;
   }
 
+  function inferGroup(a) {
+    if (a.group) return a.group;
+    if (a.render_mode === 'gs3d' || a.category === 'humanoit') return 'photoreal';
+    const aid = String(a.id || '').toLowerCase();
+    if (aid.startsWith('piko_mio')) return 'anime_mio';
+    if (aid.startsWith('piko_rina')) return 'anime_rina';
+    if (aid.startsWith('piko_yura')) return 'anime_yura';
+    if (a.render_mode === 'glb') return a.is_vrm ? 'anime_other' : 'photoreal';
+    return 'gnm';
+  }
+
   function renderLists() {
-    const extEl = $('av-list-ext');
-    const mainEl = $('av-list-main');
-    const projEl = $('av-list-proj');
-    if (!extEl || !mainEl || !projEl) return;
-    const exts = avatarsList.filter(a => a.render_mode === 'glb' || a.render_mode === 'gs3d');
-    const mains = avatarsList.filter(a => a.render_mode !== 'glb' && a.render_mode !== 'gs3d' && a.category !== 'project');
-    const projs = avatarsList.filter(a => a.category === 'project');
-    $('av-sec-ext-wrap').style.display = exts.length ? '' : 'none';
-    extEl.innerHTML = exts.map(cardHtml).join('');
-    mainEl.innerHTML = mains.map(cardHtml).join('');
-    projEl.innerHTML = projs.map(cardHtml).join('');
-    $('av-count').textContent = curLang() === 'en' ? `${avatarsList.length} character(s)` : `共 ${avatarsList.length} 个可用角色`;
+    const pillsEl = $('av-cat-pills');
+    const secWrap = $('av-sections-wrap');
+    if (!pillsEl || !secWrap) return;
+
+    const groups = {
+      photoreal: [],
+      anime_mio: [],
+      anime_rina: [],
+      anime_yura: [],
+      anime_other: [],
+      gnm_main: [],
+      gnm_proj: [],
+    };
+    for (const a of avatarsList) {
+      const g = inferGroup(a);
+      if (g === 'gnm') {
+        if (a.category === 'project') groups.gnm_proj.push(a);
+        else groups.gnm_main.push(a);
+      } else if (groups[g]) {
+        groups[g].push(a);
+      }
+    }
+    const curatedCount =
+      groups.photoreal.length +
+      groups.anime_mio.length +
+      groups.anime_rina.length +
+      groups.anime_yura.length +
+      groups.anime_other.length;
+    const gnmCount = groups.gnm_main.length + groups.gnm_proj.length;
+
+    const pillDefs = [
+      ['all', tr('cat_all'), curatedCount],
+      ['photoreal', tr('cat_photoreal'), groups.photoreal.length],
+      ['anime_mio', tr('cat_mio'), groups.anime_mio.length],
+      ['anime_rina', tr('cat_rina'), groups.anime_rina.length],
+      ['anime_yura', tr('cat_yura'), groups.anime_yura.length],
+      ['anime_other', tr('cat_anime_other'), groups.anime_other.length],
+      ['gnm', tr('cat_gnm'), gnmCount],
+    ].filter(([, , cnt]) => cnt > 0);
+
+    if (!pillDefs.some(([k]) => k === activeCatFilter)) activeCatFilter = 'all';
+    pillsEl.innerHTML = pillDefs
+      .map(([k, lbl, cnt]) => `<button class="mini-btn ${activeCatFilter === k ? 'active' : ''}" data-cat="${k}" style="padding:4px 10px;font-size:11.5px;">${escapeHtml(lbl)} <span style="opacity:0.72;">${cnt}</span></button>`)
+      .join('');
+
+    const secBlocks = [];
+    const pushSec = (title, items, accent = false) => {
+      if (!items.length) return;
+      const col = accent ? 'var(--accent)' : 'var(--muted)';
+      const fw = accent ? '700' : '600';
+      secBlocks.push(
+        `<div>
+          <div style="font-size:11.5px;font-weight:${fw};color:${col};margin-bottom:8px;">${escapeHtml(title)} <span style="opacity:0.65;font-weight:500;">(${items.length})</span></div>
+          <div class="proj-list">${items.map(cardHtml).join('')}</div>
+        </div>`
+      );
+    };
+
+    if (activeCatFilter === 'all' || activeCatFilter === 'photoreal') pushSec(tr('sec_photoreal'), groups.photoreal, true);
+    if (activeCatFilter === 'all' || activeCatFilter === 'anime_mio') pushSec(tr('sec_mio'), groups.anime_mio, false);
+    if (activeCatFilter === 'all' || activeCatFilter === 'anime_rina') pushSec(tr('sec_rina'), groups.anime_rina, false);
+    if (activeCatFilter === 'all' || activeCatFilter === 'anime_yura') pushSec(tr('sec_yura'), groups.anime_yura, false);
+    if (activeCatFilter === 'all' || activeCatFilter === 'anime_other') pushSec(tr('sec_anime_other'), groups.anime_other, false);
+    if (activeCatFilter === 'gnm') {
+      pushSec(tr('sec_builtin'), groups.gnm_main, true);
+      pushSec(tr('sec_projects'), groups.gnm_proj, false);
+    }
+    secWrap.innerHTML = secBlocks.join('');
+
+    const backBtn = $('av-back-source');
+    if (backBtn) backBtn.style.display = (activeAvatarId() !== 'source') ? '' : 'none';
+    $('av-count').textContent = curLang() === 'en'
+      ? `${curatedCount} curated 3D avatar(s) · ${gnmCount} GNM mesh`
+      : `精选 3D 角色 ${curatedCount} 个 · GNM 网格 ${gnmCount} 个`;
   }
 
   async function refreshAvatars() {
@@ -483,9 +572,21 @@
     }
   }
 
-  $('av-list-ext').addEventListener('click', handleCardClick);
-  $('av-list-main').addEventListener('click', handleCardClick);
-  $('av-list-proj').addEventListener('click', handleCardClick);
+  $('av-sections-wrap').addEventListener('click', handleCardClick);
+  $('av-cat-pills').addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-cat]');
+    if (!btn) return;
+    activeCatFilter = btn.dataset.cat || 'all';
+    renderLists();
+  });
+  $('av-back-source').addEventListener('click', async () => {
+    closeModal();
+    if (window.GNMStudio && window.GNMStudio.setAvatar) {
+      await window.GNMStudio.setAvatar('source', tr('btn_label'), null);
+    }
+    renderLists();
+    showToast(`${tr('toast_switched')}${tr('btn_label')}`);
+  });
   $('av-tab-lib').addEventListener('click', () => switchTab('lib'));
   $('av-tab-glb').addEventListener('click', () => switchTab('glb'));
   $('av-tab-photo').addEventListener('click', () => switchTab('photo'));
